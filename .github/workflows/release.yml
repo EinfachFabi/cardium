@@ -1,0 +1,88 @@
+name: Release Desktop Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Linux & Windows Packages and Publish Release
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run typecheck, tests, and production build
+        run: npm run typecheck && npm test && npm run build
+
+      - name: Build Linux and Windows desktop packages
+        run: npm run dist:all -w @cardium/desktop
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd packages/desktop/release
+          sha256sum \
+            Cardium-Address-Book-Setup-*.exe \
+            Cardium-Address-Book-Portable-*.exe \
+            Cardium-Address-Book-*-linux-x86_64.AppImage \
+            Cardium-Address-Book-*-linux-x64.tar.gz \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.env.RELEASE_TAG || "";
+            const version = tag.replace(/^v/, "");
+            const changelog = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
+            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(`^## \\[(?:v?${escaped})\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|$)`, "m");
+            const match = changelog.match(re);
+            if (match && match[1].trim()) {
+              fs.writeFileSync("release-notes.md", match[1].trim() + "\n", "utf8");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=true\n");
+            } else {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=false\n");
+            }
+          '
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          body_path: ${{ steps.notes.outputs.has_notes == 'true' && 'release-notes.md' || '' }}
+          generate_release_notes: ${{ steps.notes.outputs.has_notes != 'true' }}
+          draft: false
+          prerelease: false
+          files: |
+            packages/desktop/release/Cardium-Address-Book-Setup-*.exe
+            packages/desktop/release/Cardium-Address-Book-Portable-*.exe
+            packages/desktop/release/Cardium-Address-Book-*-linux-x86_64.AppImage
+            packages/desktop/release/Cardium-Address-Book-*-linux-x64.tar.gz
+            packages/desktop/release/SHA256SUMS.txt
