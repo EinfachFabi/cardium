@@ -9,9 +9,92 @@ export interface LanguageOption {
 export const SUPPORTED_LANGUAGES: readonly LanguageOption[] = [
   { code: 'en', label: 'English', nativeLabel: 'English' },
   { code: 'de', label: 'German', nativeLabel: 'Deutsch' },
-] as const;
+];
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+// ---------- Themes & Appearance ----------
+
+export const THEME_IDS = ['standard-dark', 'standard-light', 'nord', 'midnight', 'solarized-light'] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
+export type ThemeMode = ThemeId | 'system';
+export const DEFAULT_THEME: ThemeId = 'standard-dark';
+export const DEFAULT_ZOOM_FACTOR = 1.25;
+
+export interface ThemePalette {
+  dark: boolean;
+  app: string;
+  sidebar: string;
+  panel: string;
+  border: string;
+  text: string;
+  muted: string;
+  accent: string;
+  accentContrast: string;
+}
+
+/** Base colors per theme (used for previews, splash screens and native window backgrounds). */
+export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
+  'standard-dark': {
+    dark: true,
+    app: '#252525',
+    sidebar: '#1c1c1c',
+    panel: '#2b2b2b',
+    border: '#3a3a3a',
+    text: '#dcdcdc',
+    muted: '#858585',
+    accent: '#5e9ce0',
+    accentContrast: '#ffffff',
+  },
+  'standard-light': {
+    dark: false,
+    app: '#ffffff',
+    sidebar: '#f2f2f2',
+    panel: '#ffffff',
+    border: '#dcdcdc',
+    text: '#222222',
+    muted: '#777777',
+    accent: '#2f6fb7',
+    accentContrast: '#ffffff',
+  },
+  nord: {
+    dark: true,
+    app: '#2e3440',
+    sidebar: '#272c36',
+    panel: '#3b4252',
+    border: '#434c5e',
+    text: '#eceff4',
+    muted: '#9aa3b5',
+    accent: '#88c0d0',
+    accentContrast: '#2e3440',
+  },
+  midnight: {
+    dark: true,
+    app: '#1e1f29',
+    sidebar: '#181920',
+    panel: '#282a36',
+    border: '#3a3c4e',
+    text: '#f8f8f2',
+    muted: '#8b8fa8',
+    accent: '#bd93f9',
+    accentContrast: '#1e1f29',
+  },
+  'solarized-light': {
+    dark: false,
+    app: '#fdf6e3',
+    sidebar: '#eee8d5',
+    panel: '#fffbf0',
+    border: '#d6cfb8',
+    text: '#073642',
+    muted: '#839496',
+    accent: '#268bd2',
+    accentContrast: '#ffffff',
+  },
+};
+
+export const ZOOM_LEVELS: readonly number[] = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+export type RuntimeMode = 'desktop' | 'docker' | 'server';
+
+// ---------- Tags & Folders ----------
 
 export const DEFAULT_TAG_UUIDS = {
   PRIVATE: '00000000-0000-4000-8000-000000000001',
@@ -33,8 +116,26 @@ export interface TagInput {
   color?: string;
 }
 
+export interface Folder {
+  uuid: string;
+  name: string;
+  parent_uuid: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface FolderInput {
+  name?: string;
+  parent_uuid?: string | null;
+}
+
+// ---------- Contacts ----------
+
 export interface Contact {
   uuid: string;
+  folder_uuid: string | null;
   first_name: string;
   last_name: string;
   middle_name: string;
@@ -67,6 +168,8 @@ export interface ContactInput {
   city?: string;
   notes?: string;
   tag_uuids?: string[];
+  /** undefined = keep current folder, null = root (no folder) */
+  folder_uuid?: string | null;
 }
 
 export const AUDITED_CONTACT_FIELDS = [
@@ -96,36 +199,40 @@ export interface ContactAuditEntry {
   changed_at: string;
 }
 
-export type ContactSortField =
-  | 'last_name'
-  | 'first_name'
-  | 'city'
-  | 'birthday'
-  | 'updated_at';
+export type ContactSortField = 'last_name' | 'first_name' | 'city' | 'birthday' | 'updated_at';
 
 export type SortDirection = 'asc' | 'desc';
 
 export interface ContactListQuery {
   search?: string;
   tagUuid?: string;
+  folderUuid?: string;
   sortBy?: ContactSortField;
   sortDir?: SortDirection;
 }
 
+// ---------- Settings ----------
+
 export interface AppSettings {
   language: LanguageCode;
   theme: ThemeMode;
+  zoom_factor: number;
   sync_enabled: boolean;
   sync_server_url: string;
   sync_token: string;
+  sync_proxy_url: string;
+  sync_timeout_minutes: number;
   server_auth_token: string;
   last_sync_at: string | null;
   last_sync_status: 'idle' | 'success' | 'error';
   last_sync_error: string | null;
 }
 
+// ---------- Sync ----------
+
 export interface SyncContactRecord {
   uuid: string;
+  folder_uuid?: string | null;
   first_name: string;
   last_name: string;
   middle_name: string;
@@ -146,44 +253,51 @@ export interface SyncContactRecord {
 
 export interface SyncPullResponse {
   server_time: string;
+  folders: Folder[];
   tags: Tag[];
   contacts: SyncContactRecord[];
   history: ContactAuditEntry[];
 }
 
 export interface SyncPushRequest {
+  folders?: Folder[];
   tags: Tag[];
   contacts: SyncContactRecord[];
   history: ContactAuditEntry[];
 }
 
+export interface SyncCounts {
+  folders: number;
+  tags: number;
+  contacts: number;
+  history: number;
+}
+
 export interface SyncPushResponse {
   server_time: string;
-  applied: {
-    tags: number;
-    contacts: number;
-    history: number;
-  };
+  applied: SyncCounts;
 }
 
 export interface SyncRunResult {
   synced_at: string;
-  pulled: {
-    tags: number;
-    contacts: number;
-    history: number;
-  };
-  pushed: {
-    tags: number;
-    contacts: number;
-    history: number;
-  };
+  pulled: SyncCounts;
+  pushed: SyncCounts;
 }
+
+export interface SyncTestResult {
+  ok: boolean;
+  message: string;
+  remote_version: string | null;
+  latency_ms: number | null;
+}
+
+// ---------- Backup / Import ----------
 
 export interface JsonBackupPayload {
   format: 'cardium-backup';
   version: 1;
   exported_at: string;
+  folders?: Folder[];
   tags: Tag[];
   contacts: SyncContactRecord[];
   history: ContactAuditEntry[];
@@ -194,4 +308,40 @@ export interface ImportSummary {
   updated: number;
   skipped: number;
   tagsCreated: number;
+}
+
+// ---------- System / Updates ----------
+
+export interface SystemInfo {
+  app: string;
+  version: string;
+  runtime: RuntimeMode;
+  platform: string;
+  arch: string;
+  node_version: string;
+  contacts_count: number;
+  folders_count: number;
+  tags_count: number;
+  history_count: number;
+  update_repo: string;
+}
+
+export interface ReleaseAsset {
+  name: string;
+  download_url: string;
+  size: number;
+}
+
+export interface UpdateCheckResult {
+  repo: string;
+  current_version: string;
+  latest_version: string | null;
+  has_update: boolean;
+  release_name: string | null;
+  release_notes: string | null;
+  release_url: string;
+  published_at: string | null;
+  assets: ReleaseAsset[];
+  /** 'no-releases' when the repository has no published release yet, otherwise an error message */
+  error: string | null;
 }

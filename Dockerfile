@@ -21,6 +21,7 @@ FROM node:24-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
+    CARDIUM_RUNTIME=docker \
     HOST=0.0.0.0 \
     PORT=4180 \
     DB_PATH=/app/data/cardium.db \

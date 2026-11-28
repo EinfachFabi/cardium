@@ -4,10 +4,15 @@ import type {
   ContactAuditEntry,
   ContactInput,
   ContactListQuery,
+  Folder,
+  FolderInput,
   ImportSummary,
   SyncRunResult,
+  SyncTestResult,
+  SystemInfo,
   Tag,
   TagInput,
+  UpdateCheckResult,
 } from '@cardium/shared';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -41,12 +46,11 @@ export const api = {
     const params = new URLSearchParams();
     if (query.search) params.set('search', query.search);
     if (query.tagUuid) params.set('tagUuid', query.tagUuid);
+    if (query.folderUuid) params.set('folderUuid', query.folderUuid);
     if (query.sortBy) params.set('sortBy', query.sortBy);
     if (query.sortDir) params.set('sortDir', query.sortDir);
     const qs = params.toString();
-    const res = await requestJson<{ contacts: Contact[] }>(
-      `/api/contacts${qs ? `?${qs}` : ''}`,
-    );
+    const res = await requestJson<{ contacts: Contact[] }>(`/api/contacts${qs ? `?${qs}` : ''}`);
     return res.contacts;
   },
 
@@ -76,6 +80,17 @@ export const api = {
     );
   },
 
+  async moveContactToFolder(uuid: string, folderUuid: string | null): Promise<Contact> {
+    const res = await requestJson<{ contact: Contact }>(
+      `/api/contacts/${encodeURIComponent(uuid)}/folder`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ folder_uuid: folderUuid }),
+      },
+    );
+    return res.contact;
+  },
+
   async deleteContact(uuid: string): Promise<void> {
     await requestJson<void>(`/api/contacts/${encodeURIComponent(uuid)}`, {
       method: 'DELETE',
@@ -84,6 +99,34 @@ export const api = {
 
   getSingleContactVcardUrl(uuid: string, version: '3.0' | '4.0' = '3.0'): string {
     return `/api/contacts/${encodeURIComponent(uuid)}/export/vcard?version=${version}`;
+  },
+
+  // Folders
+  async listFolders(): Promise<Folder[]> {
+    const res = await requestJson<{ folders: Folder[] }>('/api/folders');
+    return res.folders;
+  },
+
+  async createFolder(name: string, parentUuid: string | null = null): Promise<Folder> {
+    const res = await requestJson<{ folder: Folder }>('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify({ name, parent_uuid: parentUuid }),
+    });
+    return res.folder;
+  },
+
+  async updateFolder(uuid: string, patch: FolderInput): Promise<Folder> {
+    const res = await requestJson<{ folder: Folder }>(`/api/folders/${encodeURIComponent(uuid)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    return res.folder;
+  },
+
+  async deleteFolder(uuid: string): Promise<void> {
+    await requestJson<void>(`/api/folders/${encodeURIComponent(uuid)}`, {
+      method: 'DELETE',
+    });
   },
 
   // Tags
@@ -137,10 +180,31 @@ export const api = {
   },
 
   // Sync
+  async testSyncConnection(params: {
+    server_url: string;
+    token: string;
+    proxy_url: string;
+    timeout_minutes: number;
+  }): Promise<SyncTestResult> {
+    return requestJson<SyncTestResult>('/api/sync/test', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
   async triggerSync(): Promise<{ result: SyncRunResult; settings: AppSettings }> {
     return requestJson<{ result: SyncRunResult; settings: AppSettings }>('/api/sync/trigger', {
       method: 'POST',
     });
+  },
+
+  // System & Updates
+  async getSystemInfo(): Promise<SystemInfo> {
+    return requestJson<SystemInfo>('/api/system/info');
+  },
+
+  async checkForUpdates(): Promise<UpdateCheckResult> {
+    return requestJson<UpdateCheckResult>('/api/system/update-check');
   },
 
   // Import / Export

@@ -2,10 +2,12 @@ import {
   type AppSettings,
   type ContactInput,
   type ContactSortField,
+  type FolderInput,
   type LanguageCode,
   type SortDirection,
   SUPPORTED_LANGUAGES,
   type TagInput,
+  THEME_IDS,
   type ThemeMode,
 } from './types.js';
 
@@ -16,12 +18,20 @@ export function cleanString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function optionalUuid(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 export function normalizeContactInput(raw: Partial<ContactInput> | Record<string, unknown>): ContactInput {
   const tagUuids = Array.isArray(raw.tag_uuids)
-    ? Array.from(new Set(raw.tag_uuids.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)))
+    ? Array.from(
+        new Set(
+          raw.tag_uuids.filter((item): item is string => typeof item === 'string' && item.trim().length > 0),
+        ),
+      )
     : [];
 
-  return {
+  const result: ContactInput = {
     first_name: cleanString(raw.first_name),
     last_name: cleanString(raw.last_name),
     middle_name: cleanString(raw.middle_name),
@@ -36,6 +46,12 @@ export function normalizeContactInput(raw: Partial<ContactInput> | Record<string
     notes: typeof raw.notes === 'string' ? raw.notes.replace(/\r\n/g, '\n').trim() : '',
     tag_uuids: tagUuids,
   };
+
+  if ('folder_uuid' in raw) {
+    result.folder_uuid = optionalUuid(raw.folder_uuid);
+  }
+
+  return result;
 }
 
 export function validateContactInput(input: ContactInput): { valid: boolean; error?: string } {
@@ -66,12 +82,25 @@ export function validateTagInput(input: TagInput): { valid: boolean; error?: str
   return { valid: true };
 }
 
+export function normalizeFolderInput(raw: Record<string, unknown>): FolderInput {
+  const result: FolderInput = {};
+  if ('name' in raw) result.name = cleanString(raw.name);
+  if ('parent_uuid' in raw) result.parent_uuid = optionalUuid(raw.parent_uuid);
+  return result;
+}
+
+export function validateFolderName(name: string): { valid: boolean; error?: string } {
+  if (!name) return { valid: false, error: 'Folder name is required.' };
+  if (name.length > 128) return { valid: false, error: 'Folder name must be 128 characters or fewer.' };
+  return { valid: true };
+}
+
 export function isLanguageCode(value: unknown): value is LanguageCode {
   return SUPPORTED_LANGUAGES.some((lang) => lang.code === value);
 }
 
 export function isThemeMode(value: unknown): value is ThemeMode {
-  return value === 'light' || value === 'dark' || value === 'system';
+  return value === 'system' || (THEME_IDS as readonly unknown[]).includes(value);
 }
 
 export function isContactSortField(value: unknown): value is ContactSortField {
@@ -88,25 +117,29 @@ export function isSortDirection(value: unknown): value is SortDirection {
   return value === 'asc' || value === 'desc';
 }
 
+function toNumber(value: unknown): number | null {
+  const num = typeof value === 'string' ? Number.parseFloat(value) : value;
+  return typeof num === 'number' && Number.isFinite(num) ? num : null;
+}
+
 export function sanitizeSettingsPatch(patch: Record<string, unknown>): Partial<AppSettings> {
   const result: Partial<AppSettings> = {};
-  if (patch.language !== undefined && isLanguageCode(patch.language)) {
-    result.language = patch.language;
-  }
-  if (patch.theme !== undefined && isThemeMode(patch.theme)) {
-    result.theme = patch.theme;
-  }
-  if (typeof patch.sync_enabled === 'boolean') {
-    result.sync_enabled = patch.sync_enabled;
-  }
+  if (isLanguageCode(patch.language)) result.language = patch.language;
+  if (isThemeMode(patch.theme)) result.theme = patch.theme;
+
+  const zoom = toNumber(patch.zoom_factor);
+  if (zoom !== null && zoom >= 0.5 && zoom <= 3) result.zoom_factor = Math.round(zoom * 100) / 100;
+
+  if (typeof patch.sync_enabled === 'boolean') result.sync_enabled = patch.sync_enabled;
   if (typeof patch.sync_server_url === 'string') {
     result.sync_server_url = patch.sync_server_url.trim().replace(/\/+$/, '');
   }
-  if (typeof patch.sync_token === 'string') {
-    result.sync_token = patch.sync_token.trim();
-  }
-  if (typeof patch.server_auth_token === 'string') {
-    result.server_auth_token = patch.server_auth_token.trim();
-  }
+  if (typeof patch.sync_token === 'string') result.sync_token = patch.sync_token.trim();
+  if (typeof patch.sync_proxy_url === 'string') result.sync_proxy_url = patch.sync_proxy_url.trim();
+
+  const timeout = toNumber(patch.sync_timeout_minutes);
+  if (timeout !== null && timeout >= 0.1 && timeout <= 120) result.sync_timeout_minutes = timeout;
+
+  if (typeof patch.server_auth_token === 'string') result.server_auth_token = patch.server_auth_token.trim();
   return result;
 }

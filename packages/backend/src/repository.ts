@@ -10,6 +10,10 @@ import {
   type ContactInput,
   type ContactListQuery,
   type ContactSortField,
+  DEFAULT_THEME,
+  DEFAULT_ZOOM_FACTOR,
+  type Folder,
+  type FolderInput,
   isLanguageCode,
   isThemeMode,
   normalizeContactInput,
@@ -25,6 +29,7 @@ import {
 
 interface ContactRow {
   uuid: string;
+  folder_uuid: string | null;
   first_name: string;
   last_name: string;
   middle_name: string;
@@ -52,6 +57,16 @@ interface TagRow {
   deleted_at: string | null;
 }
 
+interface FolderRow {
+  uuid: string;
+  name: string;
+  parent_uuid: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 const SCALAR_CONTACT_FIELDS = [
   'first_name',
   'last_name',
@@ -67,12 +82,39 @@ const SCALAR_CONTACT_FIELDS = [
   'notes',
 ] as const;
 
+const SETTINGS_KEYS: readonly (keyof AppSettings)[] = [
+  'language',
+  'theme',
+  'zoom_factor',
+  'sync_enabled',
+  'sync_server_url',
+  'sync_token',
+  'sync_proxy_url',
+  'sync_timeout_minutes',
+  'server_auth_token',
+  'last_sync_at',
+  'last_sync_status',
+  'last_sync_error',
+];
+
 function mapTagRow(row: TagRow): Tag {
   return {
     uuid: row.uuid,
     name: row.name,
     color: row.color,
     is_default: Boolean(row.is_default),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at ?? null,
+  };
+}
+
+function mapFolderRow(row: FolderRow): Folder {
+  return {
+    uuid: row.uuid,
+    name: row.name,
+    parent_uuid: row.parent_uuid ?? null,
+    sort_order: Number(row.sort_order) || 0,
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted_at: row.deleted_at ?? null,
@@ -124,19 +166,13 @@ export class CardiumRepository {
     if (existing) {
       if (existing.deleted_at !== null) {
         const now = new Date().toISOString();
-        this.db
-          .prepare(`UPDATE tags SET deleted_at = NULL, updated_at = ? WHERE uuid = ?`)
-          .run(now, existing.uuid);
-        return {
-          tag: mapTagRow({ ...existing, deleted_at: null, updated_at: now }),
-          created: true,
-        };
+        this.db.prepare(`UPDATE tags SET deleted_at = NULL, updated_at = ? WHERE uuid = ?`).run(now, existing.uuid);
+        return { tag: mapTagRow({ ...existing, deleted_at: null, updated_at: now }), created: true };
       }
       return { tag: mapTagRow(existing), created: false };
     }
 
-    const tag = this.createTag({ name: trimmed, color });
-    return { tag, created: true };
+    return { tag: this.createTag({ name: trimmed, color }), created: true };
   }
 
   createTag(rawInput: TagInput): Tag {
@@ -144,9 +180,7 @@ export class CardiumRepository {
     const existingActive = this.db
       .prepare(`SELECT * FROM tags WHERE LOWER(name) = LOWER(?) AND deleted_at IS NULL`)
       .get(input.name) as unknown as TagRow | undefined;
-    if (existingActive) {
-      return mapTagRow(existingActive);
-    }
+    if (existingActive) return mapTagRow(existingActive);
 
     const existingDeleted = this.db
       .prepare(`SELECT * FROM tags WHERE LOWER(name) = LOWER(?) AND deleted_at IS NOT NULL`)
@@ -191,12 +225,145 @@ export class CardiumRepository {
 
     this.runInTransaction(() => {
       this.db.prepare(`DELETE FROM contact_tags WHERE tag_uuid = ?`).run(uuid);
-      this.db
-        .prepare(`UPDATE tags SET deleted_at = ?, updated_at = ? WHERE uuid = ?`)
-        .run(now, now, uuid);
+      this.db.prepare(`UPDATE tags SET deleted_at = ?, updated_at = ? WHERE uuid = ?`).run(now, now, uuid);
     });
 
     return true;
+  }
+
+  // ---------- Folders ----------
+
+  listFolders(includeDeleted = false): Folder[] {
+    const sql = includeDeleted
+      ? `SELECT * FROM folders ORDER BY sort_order ASC, name COLLATE NOCASE ASC`
+      : `SELECT * FROM folders WHERE deleted_at IS NULL ORDER BY sort_order ASC, name COLLATE NOCASE ASC`;
+    return (this.db.prepare(sql).all() as unknown as FolderRow[]).map(mapFolderRow);
+  }
+
+  getFolder(uuid: string): Folder | null {
+    const row = this.db
+      .prepare(`SELECT * FROM folders WHERE uuid = ? AND deleted_at IS NULL`)
+      .get(uuid) as unknown as FolderRow | undefined;
+    return row ? mapFolderRow(row) : null;
+  }
+
+  private resolveFolderUuid(value: string | null | undefined): string | null {
+    if (!value) return null;
+    return this.getFolder(value) ? value : null;
+  }
+
+  private getDescendantFolderUuids(uuid: string): string[] {
+    const rows = this.db
+      .prepare(
+        `WITH RECURSIVE sub(uuid) AS (
+           SELECT uuid FROM folders WHERE parent_uuid = ? AND deleted_at IS NULL
+           UNION ALL
+           SELECT f.uuid FROM folders f JOIN sub ON f.parent_uuid = sub.uuid WHERE f.deleted_at IS NULL
+         )
+         SELECT uuid FROM sub`,
+      )
+      .all(uuid) as unknown as { uuid: string }[];
+    return rows.map((r) => r.uuid);
+  }
+
+  private nextFolderSortOrder(parentUuid: string | null): number {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next
+         FROM folders WHERE deleted_at IS NULL AND parent_uuid IS ?`,
+      )
+      .get(parentUuid) as unknown as { next: number };
+    return Number(row.next) || 0;
+  }
+
+  createFolder(name: string, parentUuid: string | null = null): Folder {
+    const parent = this.resolveFolderUuid(parentUuid);
+    const now = new Date().toISOString();
+    const uuid = randomUUID();
+
+    this.db
+      .prepare(
+        `INSERT INTO folders (uuid, name, parent_uuid, sort_order, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+      )
+      .run(uuid, name.trim(), parent, this.nextFolderSortOrder(parent), now, now);
+
+    return this.getFolder(uuid)!;
+  }
+
+  /** Renames and/or moves a folder. Throws on invalid moves (cycles or missing target). */
+  updateFolder(uuid: string, patch: FolderInput): Folder | null {
+    const existing = this.getFolder(uuid);
+    if (!existing) return null;
+
+    let name = existing.name;
+    let parent = existing.parent_uuid;
+    let sortOrder = existing.sort_order;
+
+    if (patch.name !== undefined && patch.name.trim()) {
+      name = patch.name.trim();
+    }
+
+    if (patch.parent_uuid !== undefined) {
+      const target = patch.parent_uuid ? this.resolveFolderUuid(patch.parent_uuid) : null;
+      if (patch.parent_uuid && !target) {
+        throw new Error('Target folder not found.');
+      }
+      if (target === uuid || (target && this.getDescendantFolderUuids(uuid).includes(target))) {
+        throw new Error('A folder cannot be moved into itself or one of its subfolders.');
+      }
+      if (target !== existing.parent_uuid) {
+        parent = target;
+        sortOrder = this.nextFolderSortOrder(target);
+      }
+    }
+
+    if (name === existing.name && parent === existing.parent_uuid) {
+      return existing;
+    }
+
+    this.db
+      .prepare(`UPDATE folders SET name = ?, parent_uuid = ?, sort_order = ?, updated_at = ? WHERE uuid = ?`)
+      .run(name, parent, sortOrder, new Date().toISOString(), uuid);
+
+    return this.getFolder(uuid);
+  }
+
+  /** Soft-deletes a folder. Its subfolders and contacts are moved to the folder's parent. */
+  deleteFolder(uuid: string): boolean {
+    const existing = this.getFolder(uuid);
+    if (!existing) return false;
+    const now = new Date().toISOString();
+
+    this.runInTransaction(() => {
+      this.db
+        .prepare(`UPDATE folders SET parent_uuid = ?, updated_at = ? WHERE parent_uuid = ? AND deleted_at IS NULL`)
+        .run(existing.parent_uuid, now, uuid);
+      this.db
+        .prepare(`UPDATE contacts SET folder_uuid = ?, updated_at = ? WHERE folder_uuid = ? AND deleted_at IS NULL`)
+        .run(existing.parent_uuid, now, uuid);
+      this.db.prepare(`UPDATE folders SET deleted_at = ?, updated_at = ? WHERE uuid = ?`).run(now, now, uuid);
+    });
+
+    return true;
+  }
+
+  /** Moves a contact into a folder (null = root). Does not create change history entries. */
+  moveContactToFolder(contactUuid: string, folderUuid: string | null): Contact | null {
+    const existing = this.getContact(contactUuid);
+    if (!existing) return null;
+
+    const target = folderUuid ? this.resolveFolderUuid(folderUuid) : null;
+    if (folderUuid && !target) {
+      throw new Error('Folder not found.');
+    }
+    if (existing.folder_uuid === target) return existing;
+
+    this.db
+      .prepare(`UPDATE contacts SET folder_uuid = ?, updated_at = ? WHERE uuid = ?`)
+      .run(target, new Date().toISOString(), contactUuid);
+
+    return this.getContact(contactUuid);
   }
 
   // ---------- Contacts ----------
@@ -228,6 +395,7 @@ export class CardiumRepository {
     const tagsMap = this.getTagsForContacts(rows.map((r) => r.uuid));
     return rows.map((row) => ({
       ...row,
+      folder_uuid: row.folder_uuid ?? null,
       deleted_at: row.deleted_at ?? null,
       tags: tagsMap.get(row.uuid) ?? [],
     }));
@@ -248,11 +416,23 @@ export class CardiumRepository {
       params.push(query.tagUuid.trim());
     }
 
+    if (query.folderUuid && query.folderUuid.trim()) {
+      // Selected folder including all nested subfolders
+      conditions.push(
+        `c.folder_uuid IN (
+          WITH RECURSIVE sub(uuid) AS (
+            SELECT ?
+            UNION ALL
+            SELECT f.uuid FROM folders f JOIN sub ON f.parent_uuid = sub.uuid WHERE f.deleted_at IS NULL
+          )
+          SELECT uuid FROM sub
+        )`,
+      );
+      params.push(query.folderUuid.trim());
+    }
+
     if (query.search && query.search.trim()) {
-      const terms = query.search
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
+      const terms = query.search.trim().split(/\s+/).filter(Boolean);
 
       for (const term of terms) {
         const pattern = `%${term}%`;
@@ -275,9 +455,7 @@ export class CardiumRepository {
             WHERE ct2.contact_uuid = c.uuid AND t2.deleted_at IS NULL AND t2.name LIKE ? COLLATE NOCASE
           )
         )`);
-        for (let i = 0; i < 13; i++) {
-          params.push(pattern);
-        }
+        for (let i = 0; i < 13; i++) params.push(pattern);
       }
     }
 
@@ -305,13 +483,7 @@ export class CardiumRepository {
         break;
     }
 
-    const sql = `
-      SELECT c.*
-      FROM contacts c
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY ${orderBySql}
-    `;
-
+    const sql = `SELECT c.* FROM contacts c WHERE ${conditions.join(' AND ')} ORDER BY ${orderBySql}`;
     const rows = this.db.prepare(sql).all(...params) as unknown as ContactRow[];
     return this.mapContactRows(rows);
   }
@@ -328,19 +500,21 @@ export class CardiumRepository {
     const input = normalizeContactInput(rawInput);
     const uuid = customUuid || randomUUID();
     const now = new Date().toISOString();
+    const folderUuid = this.resolveFolderUuid(input.folder_uuid ?? null);
 
     this.runInTransaction(() => {
       this.db
         .prepare(
           `INSERT INTO contacts (
-            uuid, first_name, last_name, middle_name, birthday,
+            uuid, folder_uuid, first_name, last_name, middle_name, birthday,
             phone_home, phone_work, phone_mobile,
             street, house_number, postal_code, city, notes,
             created_at, updated_at, deleted_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         )
         .run(
           uuid,
+          folderUuid,
           input.first_name,
           input.last_name,
           input.middle_name ?? '',
@@ -368,19 +542,20 @@ export class CardiumRepository {
     if (tagUuids.length === 0) return;
 
     const validTags = this.db
-      .prepare(
-        `SELECT uuid FROM tags WHERE uuid IN (${tagUuids.map(() => '?').join(',')}) AND deleted_at IS NULL`,
-      )
+      .prepare(`SELECT uuid FROM tags WHERE uuid IN (${tagUuids.map(() => '?').join(',')}) AND deleted_at IS NULL`)
       .all(...tagUuids) as unknown as { uuid: string }[];
 
-    const insertLink = this.db.prepare(
-      `INSERT OR IGNORE INTO contact_tags (contact_uuid, tag_uuid) VALUES (?, ?)`,
-    );
+    const insertLink = this.db.prepare(`INSERT OR IGNORE INTO contact_tags (contact_uuid, tag_uuid) VALUES (?, ?)`);
     for (const tag of validTags) {
       insertLink.run(contactUuid, tag.uuid);
     }
   }
 
+  /**
+   * Updates a contact and records field-level change history.
+   * Fields that were previously empty and are filled for the first time are NOT logged,
+   * so the history only contains real replacements/removals of existing data.
+   */
   updateContact(uuid: string, rawInput: ContactInput): Contact | null {
     const existing = this.getContact(uuid);
     if (!existing) return null;
@@ -401,7 +576,9 @@ export class CardiumRepository {
         const newVal = input[field] ?? '';
         if (oldVal !== newVal) {
           hasAnyChange = true;
-          insertHistory.run(randomUUID(), uuid, field, oldVal, newVal, now);
+          if (oldVal !== '') {
+            insertHistory.run(randomUUID(), uuid, field, oldVal, newVal, now);
+          }
         }
       }
 
@@ -420,21 +597,28 @@ export class CardiumRepository {
 
       if (oldTagNames !== newTagNames) {
         hasAnyChange = true;
-        insertHistory.run(randomUUID(), uuid, 'tags', oldTagNames, newTagNames, now);
+        if (oldTagNames !== '') {
+          insertHistory.run(randomUUID(), uuid, 'tags', oldTagNames, newTagNames, now);
+        }
       }
 
-      const nextUpdatedAt = hasAnyChange ? now : existing.updated_at;
+      const nextFolder =
+        input.folder_uuid !== undefined ? this.resolveFolderUuid(input.folder_uuid) : existing.folder_uuid;
+      if (nextFolder !== existing.folder_uuid) {
+        hasAnyChange = true;
+      }
 
       this.db
         .prepare(
           `UPDATE contacts SET
-            first_name = ?, last_name = ?, middle_name = ?, birthday = ?,
+            folder_uuid = ?, first_name = ?, last_name = ?, middle_name = ?, birthday = ?,
             phone_home = ?, phone_work = ?, phone_mobile = ?,
             street = ?, house_number = ?, postal_code = ?, city = ?, notes = ?,
             updated_at = ?
           WHERE uuid = ?`,
         )
         .run(
+          nextFolder,
           input.first_name,
           input.last_name,
           input.middle_name ?? '',
@@ -447,7 +631,7 @@ export class CardiumRepository {
           input.postal_code ?? '',
           input.city ?? '',
           input.notes ?? '',
-          nextUpdatedAt,
+          hasAnyChange ? now : existing.updated_at,
           uuid,
         );
     });
@@ -455,10 +639,10 @@ export class CardiumRepository {
     return this.getContact(uuid);
   }
 
-  upsertContactFromImport(uuid: string | undefined, rawInput: ContactInput): {
-    contact: Contact;
-    action: 'imported' | 'updated';
-  } {
+  upsertContactFromImport(
+    uuid: string | undefined,
+    rawInput: ContactInput,
+  ): { contact: Contact; action: 'imported' | 'updated' } {
     if (uuid) {
       const existingRow = this.db
         .prepare(`SELECT * FROM contacts WHERE uuid = ?`)
@@ -466,34 +650,27 @@ export class CardiumRepository {
 
       if (existingRow) {
         if (existingRow.deleted_at !== null) {
-          const now = new Date().toISOString();
           this.db
             .prepare(`UPDATE contacts SET deleted_at = NULL, updated_at = ? WHERE uuid = ?`)
-            .run(now, uuid);
+            .run(new Date().toISOString(), uuid);
         }
-        const updated = this.updateContact(uuid, rawInput)!;
-        return { contact: updated, action: 'updated' };
+        return { contact: this.updateContact(uuid, rawInput)!, action: 'updated' };
       }
     }
 
-    const created = this.createContact(rawInput, uuid);
-    return { contact: created, action: 'imported' };
+    return { contact: this.createContact(rawInput, uuid), action: 'imported' };
   }
 
   deleteContact(uuid: string): boolean {
     const existing = this.getContact(uuid);
     if (!existing) return false;
     const now = new Date().toISOString();
-
-    this.db
-      .prepare(`UPDATE contacts SET deleted_at = ?, updated_at = ? WHERE uuid = ?`)
-      .run(now, now, uuid);
-
+    this.db.prepare(`UPDATE contacts SET deleted_at = ?, updated_at = ? WHERE uuid = ?`).run(now, now, uuid);
     return true;
   }
 
   getContactHistory(contactUuid: string): ContactAuditEntry[] {
-    const rows = this.db
+    return this.db
       .prepare(
         `SELECT uuid, contact_uuid, field_name, old_value, new_value, changed_at
          FROM contact_history
@@ -501,31 +678,56 @@ export class CardiumRepository {
          ORDER BY changed_at DESC, rowid DESC`,
       )
       .all(contactUuid) as unknown as ContactAuditEntry[];
-    return rows;
+  }
+
+  getStats(): { contacts: number; folders: number; tags: number; history: number } {
+    const count = (sql: string) => Number((this.db.prepare(sql).get() as unknown as { n: number }).n) || 0;
+    return {
+      contacts: count(`SELECT COUNT(*) AS n FROM contacts WHERE deleted_at IS NULL`),
+      folders: count(`SELECT COUNT(*) AS n FROM folders WHERE deleted_at IS NULL`),
+      tags: count(`SELECT COUNT(*) AS n FROM tags WHERE deleted_at IS NULL`),
+      history: count(
+        `SELECT COUNT(*) AS n FROM contact_history h
+         JOIN contacts c ON c.uuid = h.contact_uuid WHERE c.deleted_at IS NULL`,
+      ),
+    };
   }
 
   // ---------- Settings ----------
 
   getSettings(): AppSettings {
-    const rows = this.db
-      .prepare(`SELECT key, value FROM settings`)
-      .all() as unknown as { key: string; value: string }[];
+    const rows = this.db.prepare(`SELECT key, value FROM settings`).all() as unknown as {
+      key: string;
+      value: string;
+    }[];
     const map = new Map(rows.map((r) => [r.key, r.value]));
 
     const lang = map.get('language');
-    const theme = map.get('theme');
+    const rawTheme = map.get('theme');
+    const theme =
+      rawTheme === 'dark' || rawTheme === 'trilium-dark'
+        ? 'standard-dark'
+        : rawTheme === 'light' || rawTheme === 'trilium-light'
+          ? 'standard-light'
+          : isThemeMode(rawTheme)
+            ? rawTheme
+            : DEFAULT_THEME;
     const status = map.get('last_sync_status');
+    const zoom = Number.parseFloat(map.get('zoom_factor') ?? String(DEFAULT_ZOOM_FACTOR));
+    const timeout = Number.parseFloat(map.get('sync_timeout_minutes') ?? '2');
 
     return {
       language: isLanguageCode(lang) ? lang : 'en',
-      theme: isThemeMode(theme) ? theme : 'dark',
+      theme,
+      zoom_factor: Number.isFinite(zoom) && zoom >= 0.5 && zoom <= 3 ? zoom : DEFAULT_ZOOM_FACTOR,
       sync_enabled: map.get('sync_enabled') === 'true',
       sync_server_url: map.get('sync_server_url') ?? '',
       sync_token: map.get('sync_token') ?? '',
+      sync_proxy_url: map.get('sync_proxy_url') ?? '',
+      sync_timeout_minutes: Number.isFinite(timeout) && timeout > 0 ? timeout : 2,
       server_auth_token: map.get('server_auth_token') ?? '',
       last_sync_at: map.get('last_sync_at') || null,
-      last_sync_status:
-        status === 'success' || status === 'error' ? status : 'idle',
+      last_sync_status: status === 'success' || status === 'error' ? status : 'idle',
       last_sync_error: map.get('last_sync_error') || null,
     };
   }
@@ -537,28 +739,12 @@ export class CardiumRepository {
     );
 
     this.runInTransaction(() => {
-      if (patch.language !== undefined) upsert.run('language', patch.language);
-      if (patch.theme !== undefined) upsert.run('theme', patch.theme);
-      if (patch.sync_enabled !== undefined) {
-        upsert.run('sync_enabled', patch.sync_enabled ? 'true' : 'false');
-      }
-      if (patch.sync_server_url !== undefined) {
-        upsert.run('sync_server_url', patch.sync_server_url);
-      }
-      if (patch.sync_token !== undefined) {
-        upsert.run('sync_token', patch.sync_token);
-      }
-      if (patch.server_auth_token !== undefined) {
-        upsert.run('server_auth_token', patch.server_auth_token);
-      }
-      if (patch.last_sync_at !== undefined) {
-        upsert.run('last_sync_at', patch.last_sync_at ?? '');
-      }
-      if (patch.last_sync_status !== undefined) {
-        upsert.run('last_sync_status', patch.last_sync_status);
-      }
-      if (patch.last_sync_error !== undefined) {
-        upsert.run('last_sync_error', patch.last_sync_error ?? '');
+      for (const key of SETTINGS_KEYS) {
+        const value = patch[key];
+        if (value === undefined) continue;
+        const serialized =
+          value === null ? '' : typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value);
+        upsert.run(key, serialized);
       }
     });
 
@@ -570,26 +756,22 @@ export class CardiumRepository {
   getSyncPullPayload(since?: string): SyncPullResponse {
     const serverTime = new Date().toISOString();
 
-    const tagRows = (
-      since
-        ? this.db.prepare(`SELECT * FROM tags WHERE updated_at > ? ORDER BY updated_at ASC`).all(since)
-        : this.db.prepare(`SELECT * FROM tags ORDER BY updated_at ASC`).all()
-    ) as unknown as TagRow[];
+    const selectSince = <T>(table: string, column: string): T[] =>
+      (since
+        ? this.db.prepare(`SELECT * FROM ${table} WHERE ${column} > ? ORDER BY ${column} ASC`).all(since)
+        : this.db.prepare(`SELECT * FROM ${table} ORDER BY ${column} ASC`).all()) as unknown as T[];
 
-    const contactRows = (
-      since
-        ? this.db.prepare(`SELECT * FROM contacts WHERE updated_at > ? ORDER BY updated_at ASC`).all(since)
-        : this.db.prepare(`SELECT * FROM contacts ORDER BY updated_at ASC`).all()
-    ) as unknown as ContactRow[];
+    const folderRows = selectSince<FolderRow>('folders', 'updated_at');
+    const tagRows = selectSince<TagRow>('tags', 'updated_at');
+    const contactRows = selectSince<ContactRow>('contacts', 'updated_at');
+    const history = selectSince<ContactAuditEntry>('contact_history', 'changed_at');
 
     const contactUuids = contactRows.map((c) => c.uuid);
     const tagLinksMap = new Map<string, string[]>();
     if (contactUuids.length > 0) {
       const placeholders = contactUuids.map(() => '?').join(',');
       const links = this.db
-        .prepare(
-          `SELECT contact_uuid, tag_uuid FROM contact_tags WHERE contact_uuid IN (${placeholders})`,
-        )
+        .prepare(`SELECT contact_uuid, tag_uuid FROM contact_tags WHERE contact_uuid IN (${placeholders})`)
         .all(...contactUuids) as unknown as { contact_uuid: string; tag_uuid: string }[];
       for (const link of links) {
         const list = tagLinksMap.get(link.contact_uuid) ?? [];
@@ -600,20 +782,14 @@ export class CardiumRepository {
 
     const contacts: SyncContactRecord[] = contactRows.map((row) => ({
       ...row,
+      folder_uuid: row.folder_uuid ?? null,
       deleted_at: row.deleted_at ?? null,
       tag_uuids: tagLinksMap.get(row.uuid) ?? [],
     }));
 
-    const history = (
-      since
-        ? this.db
-            .prepare(`SELECT * FROM contact_history WHERE changed_at > ? ORDER BY changed_at ASC`)
-            .all(since)
-        : this.db.prepare(`SELECT * FROM contact_history ORDER BY changed_at ASC`).all()
-    ) as unknown as ContactAuditEntry[];
-
     return {
       server_time: serverTime,
+      folders: folderRows.map(mapFolderRow),
       tags: tagRows.map(mapTagRow),
       contacts,
       history,
@@ -622,19 +798,53 @@ export class CardiumRepository {
 
   applySyncBatch(payload: SyncPushRequest): SyncPushResponse {
     const serverTime = new Date().toISOString();
-    let appliedTags = 0;
-    let appliedContacts = 0;
-    let appliedHistory = 0;
+    const applied = { folders: 0, tags: 0, contacts: 0, history: 0 };
 
     this.runInTransaction(() => {
+      // Folders (Last-Write-Wins)
+      const getExistingFolder = this.db.prepare(`SELECT * FROM folders WHERE uuid = ?`);
+      const insertFolder = this.db.prepare(
+        `INSERT INTO folders (uuid, name, parent_uuid, sort_order, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const updateFolder = this.db.prepare(
+        `UPDATE folders SET name = ?, parent_uuid = ?, sort_order = ?, updated_at = ?, deleted_at = ? WHERE uuid = ?`,
+      );
+
+      for (const incoming of payload.folders ?? []) {
+        const existing = getExistingFolder.get(incoming.uuid) as unknown as FolderRow | undefined;
+        if (!existing) {
+          insertFolder.run(
+            incoming.uuid,
+            incoming.name,
+            incoming.parent_uuid ?? null,
+            Number(incoming.sort_order) || 0,
+            incoming.created_at || serverTime,
+            incoming.updated_at || serverTime,
+            incoming.deleted_at ?? null,
+          );
+          applied.folders++;
+        } else if (incoming.updated_at > existing.updated_at) {
+          updateFolder.run(
+            incoming.name,
+            incoming.parent_uuid ?? null,
+            Number(incoming.sort_order) || 0,
+            incoming.updated_at,
+            incoming.deleted_at ?? null,
+            incoming.uuid,
+          );
+          applied.folders++;
+        }
+      }
+
+      // Tags (Last-Write-Wins)
       const getExistingTag = this.db.prepare(`SELECT * FROM tags WHERE uuid = ?`);
       const insertTag = this.db.prepare(
         `INSERT INTO tags (uuid, name, color, is_default, created_at, updated_at, deleted_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
       const updateTag = this.db.prepare(
-        `UPDATE tags SET name = ?, color = ?, is_default = ?, updated_at = ?, deleted_at = ?
-         WHERE uuid = ?`,
+        `UPDATE tags SET name = ?, color = ?, is_default = ?, updated_at = ?, deleted_at = ? WHERE uuid = ?`,
       );
 
       for (const incomingTag of payload.tags ?? []) {
@@ -649,7 +859,7 @@ export class CardiumRepository {
             incomingTag.updated_at || serverTime,
             incomingTag.deleted_at ?? null,
           );
-          appliedTags++;
+          applied.tags++;
         } else if (incomingTag.updated_at > existing.updated_at) {
           updateTag.run(
             incomingTag.name,
@@ -659,22 +869,23 @@ export class CardiumRepository {
             incomingTag.deleted_at ?? null,
             incomingTag.uuid,
           );
-          appliedTags++;
+          applied.tags++;
         }
       }
 
+      // Contacts (Last-Write-Wins)
       const getExistingContact = this.db.prepare(`SELECT * FROM contacts WHERE uuid = ?`);
       const insertContact = this.db.prepare(
         `INSERT INTO contacts (
-          uuid, first_name, last_name, middle_name, birthday,
+          uuid, folder_uuid, first_name, last_name, middle_name, birthday,
           phone_home, phone_work, phone_mobile,
           street, house_number, postal_code, city, notes,
           created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const updateContact = this.db.prepare(
         `UPDATE contacts SET
-          first_name = ?, last_name = ?, middle_name = ?, birthday = ?,
+          folder_uuid = ?, first_name = ?, last_name = ?, middle_name = ?, birthday = ?,
           phone_home = ?, phone_work = ?, phone_mobile = ?,
           street = ?, house_number = ?, postal_code = ?, city = ?, notes = ?,
           updated_at = ?, deleted_at = ?
@@ -686,6 +897,7 @@ export class CardiumRepository {
         if (!existing) {
           insertContact.run(
             incoming.uuid,
+            incoming.folder_uuid ?? null,
             incoming.first_name ?? '',
             incoming.last_name ?? '',
             incoming.middle_name ?? '',
@@ -703,9 +915,10 @@ export class CardiumRepository {
             incoming.deleted_at ?? null,
           );
           this.replaceContactTags(incoming.uuid, incoming.tag_uuids ?? []);
-          appliedContacts++;
+          applied.contacts++;
         } else if (incoming.updated_at > existing.updated_at) {
           updateContact.run(
+            incoming.folder_uuid === undefined ? existing.folder_uuid : incoming.folder_uuid,
             incoming.first_name ?? '',
             incoming.last_name ?? '',
             incoming.middle_name ?? '',
@@ -723,10 +936,11 @@ export class CardiumRepository {
             incoming.uuid,
           );
           this.replaceContactTags(incoming.uuid, incoming.tag_uuids ?? []);
-          appliedContacts++;
+          applied.contacts++;
         }
       }
 
+      // History (additive merge by UUID)
       const checkContactExists = this.db.prepare(`SELECT 1 FROM contacts WHERE uuid = ?`);
       const insertHistory = this.db.prepare(
         `INSERT OR IGNORE INTO contact_history (uuid, contact_uuid, field_name, old_value, new_value, changed_at)
@@ -743,20 +957,11 @@ export class CardiumRepository {
           entry.new_value ?? null,
           entry.changed_at,
         );
-        if (res.changes > 0) {
-          appliedHistory++;
-        }
+        if (res.changes > 0) applied.history++;
       }
     });
 
-    return {
-      server_time: serverTime,
-      applied: {
-        tags: appliedTags,
-        contacts: appliedContacts,
-        history: appliedHistory,
-      },
-    };
+    return { server_time: serverTime, applied };
   }
 
   exportSqliteBackupBuffer(): Buffer {

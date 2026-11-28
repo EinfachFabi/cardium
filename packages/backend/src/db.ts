@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DEFAULT_TAG_UUIDS } from '@cardium/shared';
+import { DEFAULT_TAG_UUIDS, DEFAULT_THEME, DEFAULT_ZOOM_FACTOR } from '@cardium/shared';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tags (
@@ -15,8 +15,19 @@ CREATE TABLE IF NOT EXISTS tags (
   deleted_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS folders (
+  uuid        TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  parent_uuid TEXT,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  deleted_at  TEXT
+);
+
 CREATE TABLE IF NOT EXISTS contacts (
   uuid         TEXT PRIMARY KEY,
+  folder_uuid  TEXT,
   first_name   TEXT NOT NULL DEFAULT '',
   last_name    TEXT NOT NULL DEFAULT '',
   middle_name  TEXT NOT NULL DEFAULT '',
@@ -64,6 +75,38 @@ CREATE INDEX IF NOT EXISTS idx_history_changed_at  ON contact_history (changed_a
 
 const SEED_EPOCH = '2020-01-01T00:00:00.000Z';
 
+function migrate(db: DatabaseSync): void {
+  const contactColumns = db.prepare('PRAGMA table_info(contacts)').all() as { name?: string }[];
+  if (!contactColumns.some((col) => col.name === 'folder_uuid')) {
+    db.exec('ALTER TABLE contacts ADD COLUMN folder_uuid TEXT;');
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_contacts_folder     ON contacts (folder_uuid);
+    CREATE INDEX IF NOT EXISTS idx_folders_parent      ON folders (parent_uuid);
+    CREATE INDEX IF NOT EXISTS idx_folders_updated_at  ON folders (updated_at);
+  `);
+
+  // Migrate legacy theme names to Standard Dark / Standard Light
+  db.prepare(
+    `UPDATE settings SET value = 'standard-dark' WHERE key = 'theme' AND value IN ('dark', 'trilium-dark')`,
+  ).run();
+  db.prepare(
+    `UPDATE settings SET value = 'standard-light' WHERE key = 'theme' AND value IN ('light', 'trilium-light')`,
+  ).run();
+
+  // One-time migration for the new 125% default view zoom on existing local databases
+  const zoomMigrated = db
+    .prepare(`SELECT value FROM settings WHERE key = 'zoom_default_125_applied'`)
+    .get() as { value?: string } | undefined;
+  if (!zoomMigrated) {
+    db.prepare(`UPDATE settings SET value = ? WHERE key = 'zoom_factor' AND value = '1'`).run(
+      String(DEFAULT_ZOOM_FACTOR),
+    );
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('zoom_default_125_applied', 'true')`).run();
+  }
+}
+
 function seedDefaults(db: DatabaseSync): void {
   const insertTag = db.prepare(`
     INSERT OR IGNORE INTO tags (uuid, name, color, is_default, created_at, updated_at, deleted_at)
@@ -73,27 +116,26 @@ function seedDefaults(db: DatabaseSync): void {
   insertTag.run(DEFAULT_TAG_UUIDS.PRIVATE, 'Private', '#3b82f6', SEED_EPOCH, SEED_EPOCH);
   insertTag.run(DEFAULT_TAG_UUIDS.WORK, 'Work', '#f59e0b', SEED_EPOCH, SEED_EPOCH);
 
-  const insertSetting = db.prepare(`
-    INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)
-  `);
+  const insertSetting = db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`);
 
-  const defaultServerToken =
-    process.env.CARDIUM_SYNC_TOKEN?.trim() || randomBytes(24).toString('hex');
+  const envToken = process.env.CARDIUM_SYNC_TOKEN?.trim();
+  const defaultServerToken = envToken || randomBytes(24).toString('hex');
 
   insertSetting.run('language', 'en');
-  insertSetting.run('theme', 'dark');
+  insertSetting.run('theme', DEFAULT_THEME);
+  insertSetting.run('zoom_factor', String(DEFAULT_ZOOM_FACTOR));
   insertSetting.run('sync_enabled', 'false');
   insertSetting.run('sync_server_url', '');
   insertSetting.run('sync_token', '');
+  insertSetting.run('sync_proxy_url', '');
+  insertSetting.run('sync_timeout_minutes', '2');
   insertSetting.run('server_auth_token', defaultServerToken);
   insertSetting.run('last_sync_at', '');
   insertSetting.run('last_sync_status', 'idle');
   insertSetting.run('last_sync_error', '');
 
-  if (process.env.CARDIUM_SYNC_TOKEN?.trim()) {
-    db.prepare(`UPDATE settings SET value = ? WHERE key = 'server_auth_token'`).run(
-      process.env.CARDIUM_SYNC_TOKEN.trim(),
-    );
+  if (envToken) {
+    db.prepare(`UPDATE settings SET value = ? WHERE key = 'server_auth_token'`).run(envToken);
   }
 }
 
@@ -106,6 +148,7 @@ export function openDatabase(dbPath: string): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  migrate(db);
   seedDefaults(db);
   return db;
 }

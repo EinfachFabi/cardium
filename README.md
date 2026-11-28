@@ -1,22 +1,24 @@
 # Cardium Address Book
 
-**Cardium Address Book** is a clean, self-hostable, and offline-first personal address book inspired by **Trilium Notes (TriliumNext)**. Built from a single TypeScript monorepo, it runs identically as a **Docker Web Application / Sync Server** and as a standalone **Desktop Application for Windows and Linux**.
+**Cardium Address Book** is a clean, self-hostable, and offline-first personal address book. Built from a single TypeScript monorepo, it runs identically as a **Docker Web Application / Sync Server** and as a standalone **Desktop Application for Windows and Linux**.
 
 ---
 
 ## Features
 
-- **Trilium-Style 3-Column Interface:**
-  - **Left Sidebar:** Quick navigation, color-coded tags (`Private` & `Work` pre-installed, freely extensible), sync status indicator, and Settings.
-  - **Middle Column:** Real-time full-text search across names, phone numbers, addresses, tags, and notes, plus multi-field sorting (`Last Name`, `First Name`, `City`, `Birthday`, `Last Modified`).
-  - **Right Column:** Structured contact view/editor alongside an automatic per-field **Change History (Audit Log)** showing previous phone numbers, addresses, tags, and notes.
+- **Clean 3-Column Interface:**
+  - **Left Sidebar:** Mouse-resizable & collapsible tree sidebar with nested **Folders** (create, rename, move via drag-and-drop or menu, delete), color-coded **Tags** (`Private` & `Work` pre-installed, freely extensible) underneath, and quick icon buttons for manual Sync, Settings, and Collapse.
+  - **Middle Column:** `+ New Contact` action, real-time full-text search across names, phone numbers, addresses, tags, and notes, plus multi-field sorting (`Last Name`, `First Name`, `City`, `Birthday`, `Last Modified`).
+  - **Right Column:** Structured contact view/editor alongside an automatic per-field **Change History (Audit Log)** showing updates to existing phone numbers, addresses, tags, and notes (first-time entries into empty fields are not logged).
+- **Standard Dark Default + Multiple Themes & View Zoom:**
+  - Defaults to **Standard Dark** and **125% View Zoom**, with additional themes (**Standard Light**, **Nord**, **Dracula**, **Solarized**, **System**) and zoom levels (`80%`–`200%`) in the floating Settings window.
 - **English Default + Multi-Language UI (i18n):**
   - Entire application, default tags, code, and documentation default to **English**.
-  - Switchable in **Settings → General → Language** (`English` and `Deutsch` included, easily extensible via JSON dictionaries).
-- **Light, Dark & System Themes:** Switchable anytime in **Settings → General**.
-- **Offline-First Desktop & Optional Docker Sync:**
-  - Desktop apps store everything locally in a single SQLite file (`node:sqlite`) and work 100% offline without a server.
-  - Optionally connect any number of Desktop clients to a self-hosted Docker instance for incremental bidirectional Pull/Push sync (Last-Write-Wins for contacts/tags + additive UUID merge for audit history).
+  - Switchable in **Settings → Language** (`English` and `Deutsch` included).
+- **Offline-First Desktop, Sync (with Proxy & Timeout) & Self-Updates:**
+  - Desktop apps store everything locally in a single SQLite file (`node:sqlite`) and launch with a clean startup loading bar.
+  - Connect to a Docker or remote Cardium instance in **Settings → Sync** with optional **Proxy Server**, configurable **Connection Timeout (in minutes)**, and a **Test Connection** button.
+  - Built-in **About & Updates** page displaying total contact statistics and direct GitHub Releases update checking/installation.
 - **Smartphone & Cross-Platform Import / Export:**
   - **vCard (`.vcf` 3.0 & 4.0):** Import and export compatible with Android, iOS (Apple Contacts), and Google Contacts.
   - **CSV:** Import and export supporting both Cardium CSV and Google Contacts CSV formats.

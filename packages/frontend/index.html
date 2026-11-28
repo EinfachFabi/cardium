@@ -1,11 +1,110 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="standard-dark" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cardium Address Book</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background-color: #252525;
+        color: #dcdcdc;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Ubuntu, sans-serif;
+      }
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background-color: var(--bg-app, #252525);
+        color: var(--text-primary, #dcdcdc);
+        transition: opacity 220ms ease-out;
+      }
+      #boot-splash.boot-splash-hide {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .boot-card {
+        width: 280px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+      .boot-logo {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        background: var(--accent, #5e9ce0);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+      }
+      .boot-title {
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .boot-track {
+        width: 100%;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--border-color, #3a3a3a);
+        overflow: hidden;
+      }
+      .boot-bar {
+        height: 100%;
+        width: 38%;
+        border-radius: 999px;
+        background: var(--accent, #5e9ce0);
+        animation: cardium-boot-indeterminate 1.15s ease-in-out infinite;
+      }
+      .boot-sub {
+        font-size: 11.5px;
+        color: var(--text-muted, #858585);
+      }
+      @keyframes cardium-boot-indeterminate {
+        0% { transform: translateX(-100%); width: 35%; }
+        50% { transform: translateX(85%); width: 55%; }
+        100% { transform: translateX(290%); width: 35%; }
+      }
+    </style>
+    <script>
+      try {
+        var savedTheme = localStorage.getItem('cardium.theme') || 'standard-dark';
+        if (savedTheme === 'trilium-dark' || savedTheme === 'dark') savedTheme = 'standard-dark';
+        if (savedTheme === 'trilium-light' || savedTheme === 'light') savedTheme = 'standard-light';
+        if (savedTheme === 'system') {
+          savedTheme = window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'standard-dark'
+            : 'standard-light';
+        }
+        document.documentElement.dataset.theme = savedTheme;
+      } catch (e) {}
+    </script>
   </head>
   <body>
+    <div id="boot-splash">
+      <div class="boot-card">
+        <div class="boot-logo">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>
+            <circle cx="12" cy="8" r="2"/>
+            <path d="M15 13a3 3 0 1 0-6 0"/>
+          </svg>
+        </div>
+        <div class="boot-title">Cardium Address Book</div>
+        <div class="boot-track"><div class="boot-bar" id="boot-bar"></div></div>
+        <div class="boot-sub">Loading address book…</div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
