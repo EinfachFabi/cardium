@@ -1,0 +1,184 @@
+{
+  "app": {
+    "title": "Cardium",
+    "subtitle": "Adressbuch"
+  },
+  "sidebar": {
+    "newContact": "Neuer Kontakt",
+    "navigation": "Adressbuch",
+    "allContacts": "Alle Kontakte",
+    "tags": "Tags",
+    "settings": "Einstellungen",
+    "standalone": "Standalone (Offline)",
+    "syncActive": "Sync Aktiv",
+    "syncError": "Sync-Fehler",
+    "syncNow": "Jetzt synchronisieren"
+  },
+  "defaultTags": {
+    "private": "Privat",
+    "work": "Beruflich"
+  },
+  "toolbar": {
+    "searchPlaceholder": "Name, Telefon, Adresse, Tags, Notizen suchen...",
+    "clearSearch": "Suche löschen",
+    "sortBy": "Sortieren nach",
+    "sortAsc": "Aufsteigend sortieren",
+    "sortDesc": "Absteigend sortieren",
+    "sortOptions": {
+      "last_name": "Nachname",
+      "first_name": "Vorname",
+      "city": "Wohnort",
+      "birthday": "Geburtstag",
+      "updated_at": "Zuletzt geändert"
+    },
+    "contactsCount": "{count} Kontakte",
+    "contactsCountOne": "1 Kontakt"
+  },
+  "list": {
+    "emptyTitle": "Keine Kontakte gefunden",
+    "emptySearchHint": "Passe deine Suchanfrage oder den gewählten Tag-Filter an.",
+    "emptyInitialHint": "Lege deinen ersten Kontakt an oder importiere bestehende Kontakte in den Einstellungen.",
+    "unnamed": "Unbenannter Kontakt"
+  },
+  "contact": {
+    "createTitle": "Neuer Kontakt",
+    "editTitle": "Kontakt bearbeiten",
+    "edit": "Bearbeiten",
+    "save": "Speichern",
+    "saving": "Speichert...",
+    "cancel": "Abbrechen",
+    "delete": "Löschen",
+    "confirmDelete": "Möchtest du „{name}“ wirklich löschen?",
+    "exportVcf": ".vcf exportieren",
+    "copy": "Kopieren",
+    "copied": "Kopiert!",
+    "noSelectionTitle": "Kein Kontakt ausgewählt",
+    "noSelectionHint": "Wähle links einen Kontakt aus der Liste oder erstelle einen neuen Kontakt.",
+    "sections": {
+      "person": "Person",
+      "phones": "Telefonnummern",
+      "address": "Adresse",
+      "tags": "Tags",
+      "notes": "Notizen",
+      "metadata": "Metadaten",
+      "history": "Änderungshistorie"
+    },
+    "fields": {
+      "first_name": "Vorname",
+      "middle_name": "Zweitname",
+      "last_name": "Nachname",
+      "birthday": "Geburtstag",
+      "phone_mobile": "Telefon Mobil",
+      "phone_home": "Telefon Privat",
+      "phone_work": "Telefon Geschäftlich",
+      "street": "Straße",
+      "house_number": "Hausnummer",
+      "postal_code": "PLZ",
+      "city": "Wohnort",
+      "notes": "Notizen",
+      "tags": "Tags"
+    },
+    "placeholders": {
+      "first_name": "z. B. Ada",
+      "middle_name": "Optional",
+      "last_name": "z. B. Lovelace",
+      "birthday": "JJJJ-MM-TT",
+      "phone_mobile": "+49 170 1234567",
+      "phone_home": "+49 30 123456",
+      "phone_work": "+49 30 654321",
+      "street": "Musterstraße",
+      "house_number": "12a",
+      "postal_code": "10115",
+      "city": "Berlin",
+      "notes": "Zusätzliche Hinweise, Wegbeschreibung oder persönliche Notizen..."
+    },
+    "validation": {
+      "nameRequired": "Bitte gib mindestens einen Vornamen oder Nachnamen ein."
+    },
+    "ageYears": "{age} J.",
+    "createdAt": "Erstellt am",
+    "updatedAt": "Zuletzt geändert",
+    "uuid": "UUID",
+    "emptyValue": "—",
+    "noTags": "Keine Tags zugewiesen"
+  },
+  "history": {
+    "empty": "Noch keine Änderungen protokolliert. Jede Feldänderung wird hier automatisch festgehalten.",
+    "emptyVal": "(leer)",
+    "entriesCount": "{count} Änderungen"
+  },
+  "settings": {
+    "title": "Einstellungen",
+    "close": "Zurück zu Kontakten",
+    "tabs": {
+      "general": "Allgemein",
+      "sync": "Synchronisation",
+      "importExport": "Import & Export",
+      "tags": "Tag-Verwaltung"
+    },
+    "general": {
+      "languageTitle": "Sprache (Language)",
+      "languageDesc": "Wähle die Anzeigesprache für die Benutzeroberfläche von Cardium.",
+      "themeTitle": "Darstellung & Theme",
+      "themeDesc": "Wechsle zwischen hellem und dunklem Modus im Trilium-Stil.",
+      "themeLight": "Hell",
+      "themeDark": "Dunkel",
+      "themeSystem": "System"
+    },
+    "sync": {
+      "clientTitle": "Desktop- / Client-Synchronisation",
+      "clientDesc": "Cardium funktioniert standardmäßig komplett offline und eigenständig. Optional kannst du einen selbstgehosteten Cardium-Docker-Server verbinden, um Kontakte, Tags und Änderungshistorie abzugleichen.",
+      "enableSync": "Synchronisation mit Remote-Server aktivieren",
+      "serverUrl": "Cardium Server-URL",
+      "serverUrlPlaceholder": "https://contacts.example.com oder http://192.168.1.50:4180",
+      "syncToken": "Auth-Token",
+      "syncTokenPlaceholder": "Server-Auth-Token einfügen",
+      "saveSync": "Sync-Einstellungen speichern",
+      "syncNow": "Jetzt synchronisieren",
+      "syncing": "Synchronisiere...",
+      "lastSync": "Zuletzt synchronisiert",
+      "never": "Noch nie",
+      "statusIdle": "Bereit",
+      "statusSuccess": "Synchronisiert",
+      "statusError": "Fehler",
+      "syncSuccessMsg": "Sync abgeschlossen: {pulled} Kontakte geladen, {pushed} Kontakte gesendet.",
+      "serverTitle": "Diese Instanz als Sync- & CardDAV-Server",
+      "serverDesc": "Verwende dieses Token, um Cardium-Desktop-Apps oder Smartphone-CardDAV-Clients (iOS Kontakte / Android DAVx⁵) mit dieser Instanz zu verbinden.",
+      "serverTokenLabel": "Server Auth-Token",
+      "regenerateToken": "Neu generieren",
+      "carddavUrlLabel": "CardDAV-URL",
+      "carddavHint": "Benutzername frei wählbar (z. B. „cardium“), als Passwort das obige Server Auth-Token nutzen."
+    },
+    "importExport": {
+      "vcardTitle": "vCard (.vcf) — Android, iOS & Google Kontakte",
+      "vcardDesc": "Standardformat für den direkten Austausch mit Apple Kontakte, Android und Google Kontakte.",
+      "exportVcard3": "vCard 3.0 exportieren (.vcf)",
+      "exportVcard4": "vCard 4.0 exportieren (.vcf)",
+      "importVcard": "vCard importieren (.vcf)",
+      "csvTitle": "CSV — Tabellenkalkulation & Google Kontakte",
+      "csvDesc": "Kontakte als CSV exportieren oder importieren. Erkennt beim Import automatisch das Cardium- und Google-Kontakte-CSV-Format.",
+      "exportCsvCardium": "Cardium-CSV exportieren",
+      "exportCsvGoogle": "Google-Kontakte-CSV exportieren",
+      "importCsv": "CSV-Datei importieren",
+      "jsonTitle": "Komplettes JSON-Backup & SQLite-Datenbank",
+      "jsonDesc": "Verlustfreie Komplettsicherung inklusive aller Kontakt-UUIDs, Tags und der gesamten Änderungshistorie.",
+      "exportJson": "JSON-Komplettbackup exportieren",
+      "importJson": "JSON-Backup wiederherstellen",
+      "downloadSqlite": "SQLite-Datenbank herunterladen (.db)",
+      "importResult": "Import abgeschlossen: {imported} neu, {updated} aktualisiert, {tagsCreated} neue Tags ({skipped} übersprungen)."
+    },
+    "tags": {
+      "title": "Tags verwalten",
+      "desc": "Organisiere Kontakte mit farbigen Tags. Standard-Tags (Privat & Beruflich) sind bereits vorinstalliert.",
+      "newTagPlaceholder": "Neuer Tag-Name...",
+      "addTag": "Tag anlegen",
+      "defaultBadge": "Standard",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "edit": "Umbenennen",
+      "delete": "Löschen",
+      "confirmDelete": "Tag „{name}“ wirklich löschen? Alle Kontakte bleiben erhalten, nur die Tag-Zuordnung wird entfernt."
+    },
+    "savedToast": "Einstellungen gespeichert."
+  }
+}

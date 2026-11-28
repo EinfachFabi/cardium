@@ -1,0 +1,17 @@
+services:
+  cardium:
+    build: .
+    container_name: cardium-address-book
+    restart: unless-stopped
+    ports:
+      - "4180:4180"
+    environment:
+      - PORT=4180
+      - DB_PATH=/app/data/cardium.db
+      # Optional: set a fixed token for Desktop Sync & CardDAV clients
+      # - CARDIUM_SYNC_TOKEN=replace-with-a-strong-secret-token
+    volumes:
+      - cardium_data:/app/data
+
+volumes:
+  cardium_data:

@@ -1,0 +1,184 @@
+{
+  "app": {
+    "title": "Cardium",
+    "subtitle": "Address Book"
+  },
+  "sidebar": {
+    "newContact": "New Contact",
+    "navigation": "Address Book",
+    "allContacts": "All Contacts",
+    "tags": "Tags",
+    "settings": "Settings",
+    "standalone": "Standalone (Offline)",
+    "syncActive": "Sync Active",
+    "syncError": "Sync Error",
+    "syncNow": "Sync now"
+  },
+  "defaultTags": {
+    "private": "Private",
+    "work": "Work"
+  },
+  "toolbar": {
+    "searchPlaceholder": "Search name, phone, address, tags, notes...",
+    "clearSearch": "Clear search",
+    "sortBy": "Sort by",
+    "sortAsc": "Sort ascending",
+    "sortDesc": "Sort descending",
+    "sortOptions": {
+      "last_name": "Last Name",
+      "first_name": "First Name",
+      "city": "City",
+      "birthday": "Birthday",
+      "updated_at": "Last Modified"
+    },
+    "contactsCount": "{count} contacts",
+    "contactsCountOne": "1 contact"
+  },
+  "list": {
+    "emptyTitle": "No contacts found",
+    "emptySearchHint": "Try adjusting your search query or selected tag filter.",
+    "emptyInitialHint": "Create your first contact or import existing contacts in Settings.",
+    "unnamed": "Unnamed Contact"
+  },
+  "contact": {
+    "createTitle": "New Contact",
+    "editTitle": "Edit Contact",
+    "edit": "Edit",
+    "save": "Save",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "confirmDelete": "Are you sure you want to delete \"{name}\"?",
+    "exportVcf": "Export .vcf",
+    "copy": "Copy",
+    "copied": "Copied!",
+    "noSelectionTitle": "No contact selected",
+    "noSelectionHint": "Select a contact from the list or create a new one.",
+    "sections": {
+      "person": "Person",
+      "phones": "Phone Numbers",
+      "address": "Address",
+      "tags": "Tags",
+      "notes": "Notes",
+      "metadata": "Metadata",
+      "history": "Change History"
+    },
+    "fields": {
+      "first_name": "First Name",
+      "middle_name": "Middle Name",
+      "last_name": "Last Name",
+      "birthday": "Birthday",
+      "phone_mobile": "Mobile Phone",
+      "phone_home": "Home Phone",
+      "phone_work": "Work Phone",
+      "street": "Street",
+      "house_number": "House No.",
+      "postal_code": "Postal Code",
+      "city": "City",
+      "notes": "Notes",
+      "tags": "Tags"
+    },
+    "placeholders": {
+      "first_name": "e.g. Ada",
+      "middle_name": "Optional",
+      "last_name": "e.g. Lovelace",
+      "birthday": "YYYY-MM-DD",
+      "phone_mobile": "+1 555 0199",
+      "phone_home": "+1 555 0100",
+      "phone_work": "+1 555 0150",
+      "street": "Main Street",
+      "house_number": "12a",
+      "postal_code": "10115",
+      "city": "London",
+      "notes": "Additional details, directions, or personal notes..."
+    },
+    "validation": {
+      "nameRequired": "Please enter at least a first name or last name."
+    },
+    "ageYears": "{age} yrs",
+    "createdAt": "Created",
+    "updatedAt": "Last modified",
+    "uuid": "UUID",
+    "emptyValue": "—",
+    "noTags": "No tags assigned"
+  },
+  "history": {
+    "empty": "No changes recorded yet. Updates to any field will appear here automatically.",
+    "emptyVal": "(empty)",
+    "entriesCount": "{count} changes"
+  },
+  "settings": {
+    "title": "Settings",
+    "close": "Back to Contacts",
+    "tabs": {
+      "general": "General",
+      "sync": "Synchronization",
+      "importExport": "Import & Export",
+      "tags": "Tag Management"
+    },
+    "general": {
+      "languageTitle": "Language",
+      "languageDesc": "Choose the display language for the Cardium interface.",
+      "themeTitle": "Appearance & Theme",
+      "themeDesc": "Switch between crisp Trilium-inspired Light and Dark themes.",
+      "themeLight": "Light",
+      "themeDark": "Dark",
+      "themeSystem": "System"
+    },
+    "sync": {
+      "clientTitle": "Desktop / Client Synchronization",
+      "clientDesc": "Cardium works completely offline and standalone by default. Optionally connect to a self-hosted Cardium Docker server to synchronize contacts, tags, and change history.",
+      "enableSync": "Enable remote server synchronization",
+      "serverUrl": "Cardium Server URL",
+      "serverUrlPlaceholder": "https://contacts.example.com or http://192.168.1.50:4180",
+      "syncToken": "Auth Token",
+      "syncTokenPlaceholder": "Paste server auth token",
+      "saveSync": "Save Sync Settings",
+      "syncNow": "Sync Now",
+      "syncing": "Syncing...",
+      "lastSync": "Last synchronized",
+      "never": "Never",
+      "statusIdle": "Idle",
+      "statusSuccess": "Synchronized",
+      "statusError": "Error",
+      "syncSuccessMsg": "Sync completed: pulled {pulled} contacts, pushed {pushed} contacts.",
+      "serverTitle": "This Instance as Sync & CardDAV Server",
+      "serverDesc": "Use this authentication token to connect Cardium Desktop clients or smartphone CardDAV apps (iOS Contacts / Android DAVx⁵) to this instance.",
+      "serverTokenLabel": "Server Auth Token",
+      "regenerateToken": "Regenerate",
+      "carddavUrlLabel": "CardDAV Discovery URL",
+      "carddavHint": "Username can be anything (e.g. 'cardium'); use the Server Auth Token above as password."
+    },
+    "importExport": {
+      "vcardTitle": "vCard (.vcf) — Android, iOS & Google Contacts",
+      "vcardDesc": "Standard contact format compatible with Apple Contacts, Android Contacts, and Google Contacts.",
+      "exportVcard3": "Export vCard 3.0 (.vcf)",
+      "exportVcard4": "Export vCard 4.0 (.vcf)",
+      "importVcard": "Import vCard (.vcf)",
+      "csvTitle": "CSV — Spreadsheets & Google Contacts",
+      "csvDesc": "Export or import contacts as CSV. Automatically detects both Cardium CSV and Google Contacts CSV formats on import.",
+      "exportCsvCardium": "Export Cardium CSV",
+      "exportCsvGoogle": "Export Google Contacts CSV",
+      "importCsv": "Import CSV File",
+      "jsonTitle": "Full JSON Backup & SQLite Snapshot",
+      "jsonDesc": "Complete lossless backup including contact UUIDs, tags, and the entire per-field change history.",
+      "exportJson": "Export Full JSON Backup",
+      "importJson": "Restore JSON Backup",
+      "downloadSqlite": "Download SQLite Database (.db)",
+      "importResult": "Import finished: {imported} added, {updated} updated, {tagsCreated} new tags ({skipped} skipped)."
+    },
+    "tags": {
+      "title": "Manage Tags",
+      "desc": "Organize contacts with color-coded tags. Default tags (Private & Work) are created automatically.",
+      "newTagPlaceholder": "New tag name...",
+      "addTag": "Add Tag",
+      "defaultBadge": "Default",
+      "save": "Save",
+      "cancel": "Cancel",
+      "edit": "Rename",
+      "delete": "Delete",
+      "confirmDelete": "Delete tag \"{name}\"? Contacts will keep their data, only this tag assignment will be removed."
+    },
+    "savedToast": "Settings saved."
+  }
+}

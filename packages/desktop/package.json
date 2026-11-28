@@ -1,0 +1,88 @@
+{
+  "name": "@cardium/desktop",
+  "version": "0.1.0",
+  "description": "Cardium Address Book Desktop Application",
+  "private": true,
+  "main": "dist/main.cjs",
+  "author": "Cardium Contributors",
+  "homepage": "https://cardium.local",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && ../../node_modules/.bin/esbuild src/main.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outfile=dist/main.cjs && ../../node_modules/.bin/esbuild src/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outfile=dist/preload.cjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "electron .",
+    "dist:linux": "electron-builder --linux",
+    "dist:win": "electron-builder --win",
+    "dist:all": "electron-builder --linux --win"
+  },
+  "devDependencies": {
+    "@cardium/backend": "0.1.0",
+    "@cardium/shared": "0.1.0",
+    "electron": "35.7.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.cardium.addressbook",
+    "productName": "Cardium Address Book",
+    "electronVersion": "35.7.5",
+    "npmRebuild": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../frontend/dist",
+        "to": "frontend"
+      },
+      {
+        "from": "build-resources/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "build-resources/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
+    "linux": {
+      "icon": "build-resources/icon.png",
+      "executableName": "cardium-address-book",
+      "executableArgs": [
+        "--no-sandbox",
+        "--ozone-platform-hint=auto"
+      ],
+      "artifactName": "Cardium-Address-Book-${version}-linux-${arch}.${ext}",
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Office",
+      "maintainer": "Cardium Contributors <noreply@cardium.local>"
+    },
+    "win": {
+      "icon": "build-resources/icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "Cardium-Address-Book-${version}-win-${arch}.${ext}",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Cardium Address Book",
+      "script": "build-resources/installer.nsi",
+      "artifactName": "Cardium-Address-Book-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Cardium-Address-Book-Portable-${version}.${ext}"
+    }
+  }
+}
