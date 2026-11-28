@@ -20,7 +20,7 @@ Initial public release of Cardium Address Book for Windows, Linux, and Docker.
 ### Docker Image
 
 ```bash
-docker pull ghcr.io/einfachfabi/cardium:0.1.0
+docker pull ghcr.io/einfachfabi/cardium:v0.1.0
 # or latest:
 docker pull ghcr.io/einfachfabi/cardium:latest
 ```
