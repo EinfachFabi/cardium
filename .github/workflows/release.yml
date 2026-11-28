@@ -18,8 +18,6 @@ jobs:
   release:
     name: Build Linux & Windows Packages and Publish Release
     runs-on: ubuntu-latest
-    env:
-      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,6 +29,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
+
+      - name: Install Linux packaging dependencies (NSIS 32-bit & AppImage)
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y libc6:i386 libstdc++6:i386 zlib1g:i386 libfuse2t64
 
       - name: Install dependencies
         run: npm ci
@@ -54,30 +58,67 @@ jobs:
 
       - name: Extract release notes from CHANGELOG.md
         id: notes
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           node -e '
             const fs = require("node:fs");
             const tag = process.env.RELEASE_TAG || "";
             const version = tag.replace(/^v/, "");
-            const changelog = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
-            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const re = new RegExp(`^## \\[(?:v?${escaped})\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|$)`, "m");
-            const match = changelog.match(re);
-            if (match && match[1].trim()) {
-              fs.writeFileSync("release-notes.md", match[1].trim() + "\n", "utf8");
+            const lines = fs.existsSync("CHANGELOG.md")
+              ? fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/)
+              : [];
+            let capturing = false;
+            const collected = [];
+            for (const line of lines) {
+              if (line.startsWith("## ")) {
+                if (capturing) break;
+                if (
+                  line.startsWith(`## [${version}]`) ||
+                  line.startsWith(`## [v${version}]`) ||
+                  line.startsWith(`## ${version}`) ||
+                  line.startsWith(`## v${version}`)
+                ) {
+                  capturing = true;
+                }
+                continue;
+              }
+              if (capturing) collected.push(line);
+            }
+            const body = collected.join("\n").trim();
+            if (body) {
+              fs.writeFileSync("release-notes.md", body + "\n", "utf8");
               fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=true\n");
+              console.log(`Extracted ${body.length} chars of release notes for ${tag}`);
             } else {
               fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=false\n");
+              console.log(`No CHANGELOG.md entry found for ${tag}; falling back to auto-generated notes`);
             }
           '
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (from CHANGELOG.md)
+        if: steps.notes.outputs.has_notes == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: ${{ env.RELEASE_TAG }}
-          body_path: ${{ steps.notes.outputs.has_notes == 'true' && 'release-notes.md' || '' }}
-          generate_release_notes: ${{ steps.notes.outputs.has_notes != 'true' }}
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ${{ github.event.inputs.tag || github.ref_name }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: false
+          files: |
+            packages/desktop/release/Cardium-Address-Book-Setup-*.exe
+            packages/desktop/release/Cardium-Address-Book-Portable-*.exe
+            packages/desktop/release/Cardium-Address-Book-*-linux-x86_64.AppImage
+            packages/desktop/release/Cardium-Address-Book-*-linux-x64.tar.gz
+            packages/desktop/release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release (auto-generated notes fallback)
+        if: steps.notes.outputs.has_notes != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
           draft: false
           prerelease: false
           files: |
