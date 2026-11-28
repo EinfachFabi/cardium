@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { APP_VERSION, type AppSettings, type Folder, type Tag } from '@cardium/shared';
 import { useI18n } from '../i18n/I18nContext';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface SidebarProps {
   folders: Folder[];
@@ -45,26 +46,7 @@ interface SidebarProps {
   onSyncClick: () => void;
 }
 
-const WIDTH_STORAGE_KEY = 'cardium.sidebarWidth';
 const COLLAPSED_STORAGE_KEY = 'cardium.sidebarCollapsed';
-const MIN_WIDTH = 210;
-const MAX_WIDTH = 480;
-const DEFAULT_WIDTH = 268;
-
-function collectDescendantUuids(folders: Folder[], rootUuid: string): Set<string> {
-  const result = new Set<string>([rootUuid]);
-  let added = true;
-  while (added) {
-    added = false;
-    for (const f of folders) {
-      if (f.parent_uuid && result.has(f.parent_uuid) && !result.has(f.uuid)) {
-        result.add(f.uuid);
-        added = true;
-      }
-    }
-  }
-  return result;
-}
 
 /** Floating tooltip shown next to icons while the sidebar is collapsed. */
 function RailTooltip({ label }: { label: string }) {
@@ -106,16 +88,6 @@ export function Sidebar({
 }: SidebarProps) {
   const { t, formatTagName } = useI18n();
 
-  const [width, setWidth] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem(WIDTH_STORAGE_KEY));
-      if (Number.isFinite(saved) && saved >= MIN_WIDTH && saved <= MAX_WIDTH) return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_WIDTH;
-  });
-
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(COLLAPSED_STORAGE_KEY) === 'true';
@@ -124,7 +96,8 @@ export function Sidebar({
     }
   });
 
-  const [isResizing, setIsResizing] = useState(false);
+  // All folders start expanded on startup and reload
+  const seenFoldersRef = useRef<Set<string>>(new Set());
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
   const [creatingParentUuid, setCreatingParentUuid] = useState<string | null | undefined>(undefined);
   const [newFolderName, setNewFolderName] = useState('');
@@ -132,11 +105,24 @@ export function Sidebar({
   const [renamingName, setRenamingName] = useState('');
   const [movingUuid, setMovingUuid] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [pendingDeleteFolder, setPendingDeleteFolder] = useState<Folder | null>(null);
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const dragStateRef = useRef<{ startX: number; startWidth: number; scale: number } | null>(null);
-  const widthRef = useRef(width);
-  widthRef.current = width;
+  useEffect(() => {
+    const newlyLoaded: string[] = [];
+    for (const f of folders) {
+      if (!seenFoldersRef.current.has(f.uuid)) {
+        seenFoldersRef.current.add(f.uuid);
+        newlyLoaded.push(f.uuid);
+      }
+    }
+    if (newlyLoaded.length > 0) {
+      setExpandedFolders((prev) => {
+        const next = new Set(prev);
+        for (const id of newlyLoaded) next.add(id);
+        return next;
+      });
+    }
+  }, [folders]);
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -150,48 +136,6 @@ export function Sidebar({
     });
   };
 
-  // Zoom-safe delta-based drag-to-resize (no jump or offset under CSS zoom or Electron webFrame zoom)
-  useEffect(() => {
-    if (!isResizing) return;
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const state = dragStateRef.current;
-      if (!state) return;
-      const delta = (e.clientX - state.startX) / state.scale;
-      const next = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(state.startWidth + delta)));
-      setWidth(next);
-    };
-
-    const handleMouseUp = () => {
-      setIsResizing(false);
-      dragStateRef.current = null;
-      try {
-        localStorage.setItem(WIDTH_STORAGE_KEY, String(widthRef.current));
-      } catch {
-        // ignore
-      }
-    };
-
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [isResizing]);
-
-  const startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const rectWidth = containerRef.current?.getBoundingClientRect().width ?? width;
-    const scale = rectWidth > 0 && width > 0 ? rectWidth / width : 1;
-    dragStateRef.current = { startX: e.clientX, startWidth: width, scale };
-    setIsResizing(true);
-  };
-
   const childrenByParent = useMemo(() => {
     const map = new Map<string | null, Folder[]>();
     for (const folder of folders) {
@@ -202,6 +146,8 @@ export function Sidebar({
     }
     return map;
   }, [folders]);
+
+  const folderByUuid = useMemo(() => new Map(folders.map((f) => [f.uuid, f])), [folders]);
 
   const toggleExpandFolder = (uuid: string) => {
     setExpandedFolders((prev) => {
@@ -244,11 +190,17 @@ export function Sidebar({
       return;
     }
 
-    const draggedFolder = e.dataTransfer.getData('application/x-cardium-folder');
-    if (draggedFolder && draggedFolder !== targetFolderUuid) {
-      const descendants = collectDescendantUuids(folders, draggedFolder);
-      if (targetFolderUuid && descendants.has(targetFolderUuid)) return;
-      await onMoveFolder(draggedFolder, targetFolderUuid);
+    const draggedFolderUuid = e.dataTransfer.getData('application/x-cardium-folder');
+    if (draggedFolderUuid && draggedFolderUuid !== targetFolderUuid) {
+      if (targetFolderUuid) {
+        const targetFolder = folderByUuid.get(targetFolderUuid);
+        const draggedHasChildren = (childrenByParent.get(draggedFolderUuid)?.length ?? 0) > 0;
+        // Max 2 levels deep: target must be a root folder and dragged folder cannot already have subfolders
+        if (!targetFolder || targetFolder.parent_uuid !== null || draggedHasChildren) {
+          return;
+        }
+      }
+      await onMoveFolder(draggedFolderUuid, targetFolderUuid);
       if (targetFolderUuid) {
         setExpandedFolders((prev) => new Set(prev).add(targetFolderUuid));
       }
@@ -266,7 +218,7 @@ export function Sidebar({
     }
   };
 
-  const syncConfigured = Boolean(settings?.sync_server_url && settings?.sync_token);
+  const syncConfigured = Boolean(settings?.sync_server_url?.trim());
   const syncDotColor =
     !syncConfigured
       ? null
@@ -275,7 +227,6 @@ export function Sidebar({
         : settings?.last_sync_status === 'success'
           ? 'var(--success)'
           : null;
-  const syncTitle = syncConfigured ? t('sidebar.syncNow') : t('sidebar.syncConfigure');
 
   const renderFolderTree = (parentUuid: string | null, depth: number) => {
     const items = childrenByParent.get(parentUuid) ?? [];
@@ -286,8 +237,8 @@ export function Sidebar({
       const isActive = selectedFolderUuid === folder.uuid && selectedTagUuid === null;
       const isDropping = dropTarget === folder.uuid;
       const count = folderCounts.get(folder.uuid) ?? 0;
-
-      const blockedMoveTargets = movingUuid === folder.uuid ? collectDescendantUuids(folders, folder.uuid) : null;
+      const canAddSubfolder = depth === 0;
+      const canMoveFolder = children.length === 0 || folder.parent_uuid !== null;
 
       return (
         <div key={folder.uuid}>
@@ -295,7 +246,7 @@ export function Sidebar({
             <form
               onSubmit={(e) => void handleSubmitRenameFolder(e, folder.uuid)}
               className="flex items-center gap-1 py-1 pr-1.5"
-              style={{ paddingLeft: `${10 + depth * 16}px` }}
+              style={{ paddingLeft: `${10 + depth * 18}px` }}
             >
               <input
                 type="text"
@@ -342,9 +293,9 @@ export function Sidebar({
                 if (dropTarget === folder.uuid) setDropTarget(null);
               }}
               onDrop={(e) => void handleDropOnTarget(e, folder.uuid)}
-              className="group flex items-center gap-2 pr-2.5 py-2 rounded-xl text-sm font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+              className="group flex items-center gap-1.5 pr-2 py-2 rounded-xl text-sm font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
               style={{
-                paddingLeft: `${8 + depth * 16}px`,
+                paddingLeft: `${8 + depth * 18}px`,
                 backgroundColor: isDropping
                   ? 'var(--accent-soft)'
                   : isActive
@@ -381,24 +332,26 @@ export function Sidebar({
                 <FolderIcon className="w-4.5 h-4.5 shrink-0" style={{ color: 'var(--text-secondary)' }} />
               )}
 
-              <span className="truncate flex-1">{folder.name}</span>
+              <span className="truncate flex-1 min-w-0">{folder.name}</span>
 
-              {/* Hover actions */}
+              {/* Hover actions: Add Subfolder (root only), Rename, Move, Delete */}
               <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-                <button
-                  type="button"
-                  title={t('sidebar.addSubfolder')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpandedFolders((prev) => new Set(prev).add(folder.uuid));
-                    setCreatingParentUuid(folder.uuid);
-                    setNewFolderName('');
-                  }}
-                  className="p-1 rounded hover:opacity-80 cursor-pointer"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+                {canAddSubfolder && (
+                  <button
+                    type="button"
+                    title={t('sidebar.addSubfolder')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpandedFolders((prev) => new Set(prev).add(folder.uuid));
+                      setCreatingParentUuid(folder.uuid);
+                      setNewFolderName('');
+                    }}
+                    className="p-1 rounded-md hover:bg-[var(--bg-panel)] cursor-pointer"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   title={t('sidebar.renameFolder')}
@@ -407,33 +360,33 @@ export function Sidebar({
                     setRenamingUuid(folder.uuid);
                     setRenamingName(folder.name);
                   }}
-                  className="p-1 rounded hover:opacity-80 cursor-pointer"
+                  className="p-1 rounded-md hover:bg-[var(--bg-panel)] cursor-pointer"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  title={t('sidebar.moveFolder')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMovingUuid((prev) => (prev === folder.uuid ? null : folder.uuid));
-                  }}
-                  className="p-1 rounded hover:opacity-80 cursor-pointer"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  <FolderInput className="w-3.5 h-3.5" />
-                </button>
+                {canMoveFolder && (
+                  <button
+                    type="button"
+                    title={t('sidebar.moveFolder')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMovingUuid((prev) => (prev === folder.uuid ? null : folder.uuid));
+                    }}
+                    className="p-1 rounded-md hover:bg-[var(--bg-panel)] cursor-pointer"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <FolderInput className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   title={t('sidebar.deleteFolder')}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (window.confirm(t('sidebar.confirmDeleteFolder', { name: folder.name }))) {
-                      void onDeleteFolder(folder.uuid);
-                    }
+                    setPendingDeleteFolder(folder);
                   }}
-                  className="p-1 rounded hover:opacity-80 cursor-pointer"
+                  className="p-1 rounded-md hover:bg-[var(--danger-soft)] cursor-pointer"
                   style={{ color: 'var(--danger)' }}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -452,12 +405,12 @@ export function Sidebar({
             </div>
           )}
 
-          {/* Inline Move-to picker */}
-          {movingUuid === folder.uuid && blockedMoveTargets && (
+          {/* Inline Move-to picker (enforces max 2 levels) */}
+          {movingUuid === folder.uuid && (
             <div
               className="my-1.5 mr-2 p-2 rounded-xl border text-xs space-y-1.5"
               style={{
-                marginLeft: `${20 + depth * 16}px`,
+                marginLeft: `${20 + depth * 18}px`,
                 backgroundColor: 'var(--bg-panel)',
                 borderColor: 'var(--border-color)',
               }}
@@ -487,23 +440,24 @@ export function Sidebar({
                 }}
               >
                 <option value="__root__">{t('sidebar.moveToRoot')}</option>
-                {folders
-                  .filter((candidate) => !blockedMoveTargets.has(candidate.uuid))
-                  .map((candidate) => (
-                    <option key={candidate.uuid} value={candidate.uuid}>
-                      {candidate.name}
-                    </option>
-                  ))}
+                {children.length === 0 &&
+                  folders
+                    .filter((candidate) => candidate.parent_uuid === null && candidate.uuid !== folder.uuid)
+                    .map((candidate) => (
+                      <option key={candidate.uuid} value={candidate.uuid}>
+                        {candidate.name}
+                      </option>
+                    ))}
               </select>
             </div>
           )}
 
-          {/* Inline subfolder creation input */}
-          {creatingParentUuid === folder.uuid && (
+          {/* Inline subfolder creation input (only on root folders) */}
+          {creatingParentUuid === folder.uuid && canAddSubfolder && (
             <form
               onSubmit={(e) => void handleSubmitCreateFolder(e)}
               className="flex items-center gap-1 py-1 pr-2"
-              style={{ paddingLeft: `${24 + depth * 16}px` }}
+              style={{ paddingLeft: `${26 + depth * 18}px` }}
             >
               <input
                 type="text"
@@ -541,141 +495,164 @@ export function Sidebar({
             </form>
           )}
 
-          {isExpanded && children.length > 0 && renderFolderTree(folder.uuid, depth + 1)}
+          {isExpanded && children.length > 0 && depth === 0 && renderFolderTree(folder.uuid, 1)}
         </div>
       );
     });
   };
 
-  // Collapsed narrow icon rail (Tallydeck proportions)
+  const confirmDialog = (
+    <ConfirmDialog
+      open={Boolean(pendingDeleteFolder)}
+      title={t('confirm.deleteFolderTitle')}
+      message={
+        pendingDeleteFolder
+          ? t('sidebar.confirmDeleteFolder', { name: pendingDeleteFolder.name })
+          : ''
+      }
+      confirmLabel={t('confirm.delete')}
+      cancelLabel={t('confirm.cancel')}
+      onCancel={() => setPendingDeleteFolder(null)}
+      onConfirm={() => {
+        if (pendingDeleteFolder) {
+          const id = pendingDeleteFolder.uuid;
+          setPendingDeleteFolder(null);
+          void onDeleteFolder(id);
+        }
+      }}
+    />
+  );
+
   if (collapsed) {
     return (
-      <aside
-        className="w-16 shrink-0 flex flex-col items-center justify-between border-r select-none"
-        style={{
-          backgroundColor: 'var(--bg-sidebar)',
-          borderColor: 'var(--border-color)',
-        }}
-      >
-        <div className="flex flex-col items-center w-full">
-          <div
-            className="h-15 w-full flex items-center justify-center border-b"
-            style={{ borderColor: 'var(--border-color)' }}
-          >
+      <>
+        <aside
+          className="w-16 shrink-0 flex flex-col items-center justify-between border-r select-none"
+          style={{
+            backgroundColor: 'var(--bg-sidebar)',
+            borderColor: 'var(--border-color)',
+          }}
+        >
+          <div className="flex flex-col items-center w-full">
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
-              style={{ backgroundColor: 'var(--accent)' }}
-              title={`${t('app.title')} ${t('app.subtitle')}`}
+              className="h-15 w-full flex items-center justify-center border-b"
+              style={{ borderColor: 'var(--border-color)' }}
             >
-              <BookUser className="w-5 h-5" />
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
+                style={{ backgroundColor: 'var(--accent)' }}
+                title={`${t('app.title')} ${t('app.subtitle')}`}
+              >
+                <BookUser className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center gap-2 py-3 w-full px-2.5">
+              <button
+                type="button"
+                onClick={onSelectAll}
+                aria-label={t('sidebar.allContacts')}
+                className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                style={{
+                  backgroundColor:
+                    selectedFolderUuid === null && selectedTagUuid === null ? 'var(--accent-soft)' : undefined,
+                  color:
+                    selectedFolderUuid === null && selectedTagUuid === null
+                      ? 'var(--accent)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                <Users className="w-5 h-5" />
+                <RailTooltip label={t('sidebar.allContacts')} />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label={t('sidebar.folders')}
+                className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                style={{
+                  backgroundColor: selectedFolderUuid !== null ? 'var(--accent-soft)' : undefined,
+                  color: selectedFolderUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+              >
+                <FolderIcon className="w-5 h-5" />
+                <RailTooltip label={t('sidebar.folders')} />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label={t('sidebar.tags')}
+                className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                style={{
+                  backgroundColor: selectedTagUuid !== null ? 'var(--accent-soft)' : undefined,
+                  color: selectedTagUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+              >
+                <TagIcon className="w-5 h-5" />
+                <RailTooltip label={t('sidebar.tags')} />
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-col items-center gap-2 py-3 w-full px-2.5">
+          <div
+            className="w-full border-t p-2.5 flex flex-col items-center gap-2"
+            style={{ borderColor: 'var(--border-color)' }}
+          >
             <button
               type="button"
-              onClick={onSelectAll}
-              aria-label={t('sidebar.allContacts')}
+              onClick={onSyncClick}
+              disabled={isSyncing}
+              aria-label={t('sidebar.syncNow')}
+              className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
+              {syncDotColor && (
+                <span
+                  className="absolute right-2 top-2 w-2 h-2 rounded-full"
+                  style={{ backgroundColor: syncDotColor }}
+                />
+              )}
+              <RailTooltip label={t('sidebar.syncNow')} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label={t('sidebar.settings')}
               className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
               style={{
-                backgroundColor:
-                  selectedFolderUuid === null && selectedTagUuid === null ? 'var(--accent-soft)' : undefined,
-                color:
-                  selectedFolderUuid === null && selectedTagUuid === null
-                    ? 'var(--accent)'
-                    : 'var(--text-secondary)',
+                backgroundColor: isSettingsOpen ? 'var(--accent-soft)' : undefined,
+                color: isSettingsOpen ? 'var(--accent)' : 'var(--text-secondary)',
               }}
             >
-              <Users className="w-5 h-5" />
-              <RailTooltip label={t('sidebar.allContacts')} />
+              <Settings className="w-5 h-5" />
+              <RailTooltip label={t('sidebar.settings')} />
             </button>
 
             <button
               type="button"
               onClick={toggleCollapsed}
-              aria-label={t('sidebar.folders')}
+              aria-label={t('sidebar.expand')}
               className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-              style={{
-                backgroundColor: selectedFolderUuid !== null ? 'var(--accent-soft)' : undefined,
-                color: selectedFolderUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
-              }}
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <FolderIcon className="w-5 h-5" />
-              <RailTooltip label={t('sidebar.folders')} />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              aria-label={t('sidebar.tags')}
-              className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-              style={{
-                backgroundColor: selectedTagUuid !== null ? 'var(--accent-soft)' : undefined,
-                color: selectedTagUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
-              }}
-            >
-              <TagIcon className="w-5 h-5" />
-              <RailTooltip label={t('sidebar.tags')} />
+              <PanelLeftOpen className="w-5 h-5" />
+              <RailTooltip label={t('sidebar.expand')} />
             </button>
           </div>
-        </div>
-
-        {/* Bottom 3 icon-only buttons stacked cleanly */}
-        <div
-          className="w-full border-t p-2.5 flex flex-col items-center gap-2"
-          style={{ borderColor: 'var(--border-color)' }}
-        >
-          <button
-            type="button"
-            onClick={onSyncClick}
-            disabled={isSyncing}
-            aria-label={syncTitle}
-            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
-            {syncDotColor && (
-              <span
-                className="absolute right-2 top-2 w-2 h-2 rounded-full"
-                style={{ backgroundColor: syncDotColor }}
-              />
-            )}
-            <RailTooltip label={syncTitle} />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label={t('sidebar.settings')}
-            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-            style={{
-              backgroundColor: isSettingsOpen ? 'var(--accent-soft)' : undefined,
-              color: isSettingsOpen ? 'var(--accent)' : 'var(--text-secondary)',
-            }}
-          >
-            <Settings className="w-5 h-5" />
-            <RailTooltip label={t('sidebar.settings')} />
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            aria-label={t('sidebar.expand')}
-            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <PanelLeftOpen className="w-5 h-5" />
-            <RailTooltip label={t('sidebar.expand')} />
-          </button>
-        </div>
-      </aside>
+        </aside>
+        {confirmDialog}
+      </>
     );
   }
 
   return (
-    <div ref={containerRef} className="relative flex shrink-0" style={{ width: `${width}px` }}>
+    <>
       <aside
-        className="w-full flex flex-col border-r select-none overflow-hidden"
+        className="w-76 shrink-0 flex flex-col border-r select-none overflow-hidden"
         style={{
           backgroundColor: 'var(--bg-sidebar)',
           borderColor: 'var(--border-color)',
@@ -704,7 +681,6 @@ export function Sidebar({
 
         {/* Scrollable Navigation: All Contacts -> Folders -> Tags */}
         <div className="flex-1 overflow-y-auto py-3 px-2.5 space-y-5">
-          {/* All Contacts */}
           <button
             type="button"
             onClick={onSelectAll}
@@ -743,7 +719,7 @@ export function Sidebar({
             </span>
           </button>
 
-          {/* Folders Tree */}
+          {/* Folders Tree (max 2 levels, always expanded on startup/reload) */}
           <div className="space-y-1.5">
             <div
               className="px-3 flex items-center justify-between text-xs font-semibold uppercase tracking-wider"
@@ -873,15 +849,15 @@ export function Sidebar({
             type="button"
             onClick={onSyncClick}
             disabled={isSyncing}
-            title={syncTitle}
-            aria-label={syncTitle}
+            title={t('sidebar.syncNow')}
+            aria-label={t('sidebar.syncNow')}
             className="relative h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
             style={{ color: 'var(--text-secondary)' }}
           >
             <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
             {syncDotColor && (
               <span
-                className="absolute right-2.5 top-2 w-2 h-2 rounded-full"
+                className="absolute right-3 top-2 w-2 h-2 rounded-full"
                 style={{ backgroundColor: syncDotColor }}
               />
             )}
@@ -913,20 +889,7 @@ export function Sidebar({
           </button>
         </div>
       </aside>
-
-      {/* Zoom-safe draggable resize handle centered on the border */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        title={t('sidebar.resizeHint')}
-        onMouseDown={startResize}
-        className="group absolute top-0 -right-1 bottom-0 w-2 cursor-col-resize z-20 flex justify-center"
-      >
-        <div
-          className="w-0.5 h-full transition-colors group-hover:bg-[var(--accent)]"
-          style={{ backgroundColor: isResizing ? 'var(--accent)' : 'transparent' }}
-        />
-      </div>
-    </div>
+      {confirmDialog}
+    </>
   );
 }

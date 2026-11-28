@@ -1,5 +1,4 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_TAG_UUIDS, DEFAULT_THEME, DEFAULT_ZOOM_FACTOR } from '@cardium/shared';
@@ -89,21 +88,30 @@ function migrate(db: DatabaseSync): void {
 
   // Migrate legacy theme names to Standard Dark / Standard Light
   db.prepare(
-    `UPDATE settings SET value = 'standard-dark' WHERE key = 'theme' AND value IN ('dark', 'trilium-dark')`,
+    `UPDATE settings SET value = 'standard-dark' WHERE key = 'theme' AND value IN ('dark', 'trilium-dark', 'system')`,
   ).run();
   db.prepare(
     `UPDATE settings SET value = 'standard-light' WHERE key = 'theme' AND value IN ('light', 'trilium-light')`,
   ).run();
 
-  // One-time migration for the new 125% default view zoom on existing local databases
-  const zoomMigrated = db
-    .prepare(`SELECT value FROM settings WHERE key = 'zoom_default_125_applied'`)
+  // One-time migration: rebase previous 125% default back to 100% (which renders at 110% base scale)
+  const zoomRebased = db
+    .prepare(`SELECT value FROM settings WHERE key = 'zoom_rebased_100_applied'`)
     .get() as { value?: string } | undefined;
-  if (!zoomMigrated) {
-    db.prepare(`UPDATE settings SET value = ? WHERE key = 'zoom_factor' AND value = '1'`).run(
+  if (!zoomRebased) {
+    db.prepare(`UPDATE settings SET value = ? WHERE key = 'zoom_factor' AND value = '1.25'`).run(
       String(DEFAULT_ZOOM_FACTOR),
     );
-    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('zoom_default_125_applied', 'true')`).run();
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('zoom_rebased_100_applied', 'true')`).run();
+  }
+
+  // One-time migration: allow tokenless direct sync unless CARDIUM_SYNC_TOKEN is explicitly configured
+  const openSyncApplied = db
+    .prepare(`SELECT value FROM settings WHERE key = 'open_sync_default_applied'`)
+    .get() as { value?: string } | undefined;
+  if (!openSyncApplied && !process.env.CARDIUM_SYNC_TOKEN?.trim()) {
+    db.prepare(`UPDATE settings SET value = '' WHERE key = 'server_auth_token'`).run();
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('open_sync_default_applied', 'true')`).run();
   }
 }
 
@@ -118,8 +126,7 @@ function seedDefaults(db: DatabaseSync): void {
 
   const insertSetting = db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`);
 
-  const envToken = process.env.CARDIUM_SYNC_TOKEN?.trim();
-  const defaultServerToken = envToken || randomBytes(24).toString('hex');
+  const envToken = process.env.CARDIUM_SYNC_TOKEN?.trim() ?? '';
 
   insertSetting.run('language', 'en');
   insertSetting.run('theme', DEFAULT_THEME);
@@ -129,7 +136,7 @@ function seedDefaults(db: DatabaseSync): void {
   insertSetting.run('sync_token', '');
   insertSetting.run('sync_proxy_url', '');
   insertSetting.run('sync_timeout_minutes', '2');
-  insertSetting.run('server_auth_token', defaultServerToken);
+  insertSetting.run('server_auth_token', envToken);
   insertSetting.run('last_sync_at', '');
   insertSetting.run('last_sync_status', 'idle');
   insertSetting.run('last_sync_error', '');

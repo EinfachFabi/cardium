@@ -22,6 +22,7 @@ import {
 import type { Contact, ContactAuditEntry, ContactInput, Folder, Tag } from '@cardium/shared';
 import { api } from '../api';
 import { useI18n } from '../i18n/I18nContext';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface ContactDetailPaneProps {
   mode: 'view' | 'edit' | 'create';
@@ -104,6 +105,7 @@ export function ContactDetailPane({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const folderOptions = useMemo(() => buildFolderOptions(folders), [folders]);
   const folderByUuid = useMemo(() => new Map(folders.map((f) => [f.uuid, f])), [folders]);
@@ -523,7 +525,20 @@ export function ContactDetailPane({
   const age = c.birthday ? calculateAge(c.birthday) : null;
   const fullStreet = [c.street, c.house_number].filter(Boolean).join(' ');
   const fullCity = [c.postal_code, c.city].filter(Boolean).join(' ');
-  const assignedFolder = c.folder_uuid ? folderByUuid.get(c.folder_uuid) : null;
+
+  // Build full folder path (e.g. "Family / Cousins")
+  const assignedFolderPath = (() => {
+    if (!c.folder_uuid) return null;
+    const segments: string[] = [];
+    let current = folderByUuid.get(c.folder_uuid);
+    const guard = new Set<string>();
+    while (current && !guard.has(current.uuid)) {
+      guard.add(current.uuid);
+      segments.unshift(current.name);
+      current = current.parent_uuid ? folderByUuid.get(current.parent_uuid) : undefined;
+    }
+    return segments.length > 0 ? segments.join(' / ') : null;
+  })();
 
   return (
     <main className="flex-1 overflow-y-auto" style={{ backgroundColor: 'var(--bg-app)' }}>
@@ -535,7 +550,7 @@ export function ContactDetailPane({
           <div className="space-y-2 min-w-0">
             <h1 className="text-2xl font-bold leading-snug tracking-tight break-words">{fullName}</h1>
             <div className="flex flex-wrap items-center gap-2">
-              {assignedFolder && (
+              {assignedFolderPath && (
                 <span
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium"
                   style={{
@@ -544,12 +559,12 @@ export function ContactDetailPane({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  <FolderIcon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                  {assignedFolder.name}
+                  <FolderIcon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                  <span>{assignedFolderPath}</span>
                 </span>
               )}
               {c.tags.length === 0 ? (
-                !assignedFolder && (
+                !assignedFolderPath && (
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     {t('contact.noTags')}
                   </span>
@@ -602,11 +617,7 @@ export function ContactDetailPane({
 
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm(t('contact.confirmDelete', { name: fullName }))) {
-                  void onDelete(c);
-                }
-              }}
+              onClick={() => setShowDeleteConfirm(true)}
               className="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-[var(--danger-soft)]"
               style={{
                 backgroundColor: 'var(--bg-panel)',
@@ -814,6 +825,19 @@ export function ContactDetailPane({
           </span>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title={t('confirm.deleteContactTitle')}
+        message={t('contact.confirmDelete', { name: fullName })}
+        confirmLabel={t('confirm.delete')}
+        cancelLabel={t('confirm.cancel')}
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={() => {
+          setShowDeleteConfirm(false);
+          void onDelete(c);
+        }}
+      />
     </main>
   );
 }

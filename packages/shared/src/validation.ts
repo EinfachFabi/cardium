@@ -99,8 +99,14 @@ export function isLanguageCode(value: unknown): value is LanguageCode {
   return SUPPORTED_LANGUAGES.some((lang) => lang.code === value);
 }
 
+export function normalizeServerUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+}
+
 export function isThemeMode(value: unknown): value is ThemeMode {
-  return value === 'system' || (THEME_IDS as readonly unknown[]).includes(value);
+  return (THEME_IDS as readonly unknown[]).includes(value);
 }
 
 export function isContactSortField(value: unknown): value is ContactSortField {
@@ -132,7 +138,7 @@ export function sanitizeSettingsPatch(patch: Record<string, unknown>): Partial<A
 
   if (typeof patch.sync_enabled === 'boolean') result.sync_enabled = patch.sync_enabled;
   if (typeof patch.sync_server_url === 'string') {
-    result.sync_server_url = patch.sync_server_url.trim().replace(/\/+$/, '');
+    result.sync_server_url = normalizeServerUrl(patch.sync_server_url);
   }
   if (typeof patch.sync_token === 'string') result.sync_token = patch.sync_token.trim();
   if (typeof patch.sync_proxy_url === 'string') result.sync_proxy_url = patch.sync_proxy_url.trim();

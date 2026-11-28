@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>Cardium Address Book</title>
     <style>
       html, body {
@@ -79,13 +80,10 @@
     <script>
       try {
         var savedTheme = localStorage.getItem('cardium.theme') || 'standard-dark';
-        if (savedTheme === 'trilium-dark' || savedTheme === 'dark') savedTheme = 'standard-dark';
-        if (savedTheme === 'trilium-light' || savedTheme === 'light') savedTheme = 'standard-light';
-        if (savedTheme === 'system') {
-          savedTheme = window.matchMedia('(prefers-color-scheme: dark)').matches
-            ? 'standard-dark'
-            : 'standard-light';
+        if (savedTheme === 'trilium-dark' || savedTheme === 'dark' || savedTheme === 'system') {
+          savedTheme = 'standard-dark';
         }
+        if (savedTheme === 'trilium-light' || savedTheme === 'light') savedTheme = 'standard-light';
         document.documentElement.dataset.theme = savedTheme;
       } catch (e) {}
     </script>

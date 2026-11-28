@@ -1,25 +1,31 @@
-import type {
-  SyncCounts,
-  SyncPullResponse,
-  SyncPushRequest,
-  SyncPushResponse,
-  SyncRunResult,
-  SyncTestResult,
+import {
+  normalizeServerUrl,
+  type SyncCounts,
+  type SyncPullResponse,
+  type SyncPushRequest,
+  type SyncPushResponse,
+  type SyncRunResult,
+  type SyncTestResult,
 } from '@cardium/shared';
 import { remoteFetch } from './http.js';
 import type { CardiumRepository } from './repository.js';
 
 export interface SyncConnectionParams {
   serverUrl: string;
-  token: string;
+  token?: string;
   proxyUrl?: string;
   timeoutMinutes: number;
 }
 
 const EMPTY_COUNTS: SyncCounts = { folders: 0, tags: 0, contacts: 0, history: 0 };
 
-function normalizeBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
+function buildAuthHeaders(token?: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const cleaned = token?.trim();
+  if (cleaned) {
+    headers.Authorization = `Bearer ${cleaned}`;
+  }
+  return headers;
 }
 
 export class SyncService {
@@ -52,7 +58,7 @@ export class SyncService {
 
   async syncIfConfigured(): Promise<SyncRunResult | null> {
     const settings = this.repo.getSettings();
-    if (!settings.sync_enabled || !settings.sync_server_url || !settings.sync_token) {
+    if (!settings.sync_server_url.trim()) {
       return null;
     }
     try {
@@ -62,25 +68,17 @@ export class SyncService {
     }
   }
 
-  /** Checks whether a remote Cardium instance is reachable and accepts the auth token. */
+  /** Checks whether a remote Cardium instance is reachable and accepts the request. */
   async testConnection(params: SyncConnectionParams): Promise<SyncTestResult> {
-    const base = normalizeBaseUrl(params.serverUrl);
+    const base = normalizeServerUrl(params.serverUrl);
     if (!base) {
       return { ok: false, message: 'Server address is empty.', remote_version: null, latency_ms: null };
-    }
-    if (!/^https?:\/\//i.test(base)) {
-      return {
-        ok: false,
-        message: 'Server address must start with http:// or https://.',
-        remote_version: null,
-        latency_ms: null,
-      };
     }
 
     const started = Date.now();
     try {
       const res = await remoteFetch(`${base}/api/sync/ping`, {
-        headers: { Authorization: `Bearer ${params.token}`, Accept: 'application/json' },
+        headers: buildAuthHeaders(params.token),
         proxyUrl: params.proxyUrl,
         timeoutMs: params.timeoutMinutes * 60_000,
       });
@@ -89,7 +87,7 @@ export class SyncService {
       if (res.status === 401) {
         return {
           ok: false,
-          message: 'Server reachable, but the auth token was rejected.',
+          message: 'Server reachable, but authentication was rejected.',
           remote_version: null,
           latency_ms: latency,
         };
@@ -129,11 +127,10 @@ export class SyncService {
     }
 
     const settings = this.repo.getSettings();
-    const baseUrl = normalizeBaseUrl(settings.sync_server_url);
+    const baseUrl = normalizeServerUrl(settings.sync_server_url);
     const token = settings.sync_token.trim();
 
     if (!baseUrl) throw new Error('Sync server address is not configured.');
-    if (!token) throw new Error('Sync authentication token is not configured.');
 
     this.isRunning = true;
     const since = settings.last_sync_at ?? undefined;
@@ -143,10 +140,7 @@ export class SyncService {
     };
 
     try {
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      };
+      const headers = buildAuthHeaders(token);
 
       // Gather local changes before pulling so freshly pulled data is not pushed back
       const localOutgoing = this.repo.getSyncPullPayload(since);

@@ -25,6 +25,7 @@
     "productName": "Cardium Address Book",
     "electronVersion": "35.7.5",
     "npmRebuild": false,
+    "afterPack": "./build-resources/afterPack.cjs",
     "directories": {
       "output": "release",
       "buildResources": "build-resources"

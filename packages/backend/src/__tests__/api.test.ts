@@ -26,18 +26,24 @@ describe('Cardium Backend API, Audit Log, Folders, Import/Export, Sync & CardDAV
       const { settings } = settingsRes.json();
       assert.equal(settings.language, 'en');
       assert.equal(settings.theme, 'standard-dark');
-      assert.equal(settings.zoom_factor, 1.25);
+      assert.equal(settings.zoom_factor, 1);
       assert.equal(settings.sync_timeout_minutes, 2);
-      assert.ok(settings.server_auth_token.length >= 16);
 
       const patched = await server.app.inject({
         method: 'PUT',
         url: '/api/settings',
-        payload: { theme: 'nord', zoom_factor: 1.5, sync_proxy_url: 'http://proxy:8080', sync_timeout_minutes: 5 },
+        payload: {
+          theme: 'monokai',
+          zoom_factor: 1.5,
+          sync_server_url: '192.168.2.10:4180',
+          sync_proxy_url: 'http://proxy:8080',
+          sync_timeout_minutes: 5,
+        },
       });
       const next = patched.json().settings;
-      assert.equal(next.theme, 'nord');
+      assert.equal(next.theme, 'monokai');
       assert.equal(next.zoom_factor, 1.5);
+      assert.equal(next.sync_server_url, 'http://192.168.2.10:4180');
       assert.equal(next.sync_proxy_url, 'http://proxy:8080');
       assert.equal(next.sync_timeout_minutes, 5);
     } finally {
@@ -164,6 +170,22 @@ describe('Cardium Backend API, Audit Log, Folders, Import/Export, Sync & CardDAV
       assert.equal(await countIn(family.uuid), 2);
       assert.equal(await countIn(cousins.uuid), 1);
 
+      // 3rd-level subfolder creation is rejected (max 2 levels deep)
+      const thirdLevelRes = await server.app.inject({
+        method: 'POST',
+        url: '/api/folders',
+        payload: { name: 'Second Cousins', parent_uuid: cousins.uuid },
+      });
+      assert.equal(thirdLevelRes.statusCode, 400);
+
+      // Moving a folder that already has subfolders into another folder is rejected
+      const tooDeepMoveRes = await server.app.inject({
+        method: 'PUT',
+        url: `/api/folders/${family.uuid}`,
+        payload: { parent_uuid: work.uuid },
+      });
+      assert.equal(tooDeepMoveRes.statusCode, 400);
+
       // Cycles are rejected
       const cycleRes = await server.app.inject({
         method: 'PUT',
@@ -279,20 +301,13 @@ describe('Cardium Backend API, Audit Log, Folders, Import/Export, Sync & CardDAV
 
     try {
       const hubAddress = await hub.app.listen({ port: 0, host: '127.0.0.1' });
-      const hubToken = hub.repo.getSettings().server_auth_token;
+      const hostAndPort = hubAddress.replace(/^http:\/\//, '');
 
-      // Test Connection: wrong token, then valid token
-      const badTest = await client.app.inject({
-        method: 'POST',
-        url: '/api/sync/test',
-        payload: { server_url: hubAddress, token: 'wrong', timeout_minutes: 0.5 },
-      });
-      assert.equal((badTest.json() as SyncTestResult).ok, false);
-
+      // Default open sync (no token required, host:port without http:// works directly)
       const goodTest = await client.app.inject({
         method: 'POST',
         url: '/api/sync/test',
-        payload: { server_url: hubAddress, token: hubToken, timeout_minutes: 0.5 },
+        payload: { server_url: hostAndPort, timeout_minutes: 0.5 },
       });
       const goodResult = goodTest.json() as SyncTestResult;
       assert.equal(goodResult.ok, true);
@@ -321,9 +336,7 @@ describe('Cardium Backend API, Audit Log, Folders, Import/Export, Sync & CardDAV
       });
 
       client.repo.updateSettings({
-        sync_enabled: true,
-        sync_server_url: hubAddress,
-        sync_token: hubToken,
+        sync_server_url: hostAndPort,
         sync_timeout_minutes: 0.5,
       });
 
@@ -336,11 +349,11 @@ describe('Cardium Backend API, Audit Log, Folders, Import/Export, Sync & CardDAV
       assert.equal(hub.repo.getContact(clientContact.uuid)?.folder_uuid, friends.uuid);
       assert.equal(hub.repo.getContactHistory(clientContact.uuid).length, 1);
 
-      const basicAuth = Buffer.from(`cardium:${hubToken}`).toString('base64');
+      // CardDAV PROPFIND works cleanly
       const propfindRes = await hub.app.inject({
         method: 'PROPFIND',
         url: '/carddav/addressbook/',
-        headers: { Authorization: `Basic ${basicAuth}`, Depth: '1' },
+        headers: { Depth: '1' },
       });
       assert.equal(propfindRes.statusCode, 207);
       assert.match(propfindRes.body, new RegExp(hubContact.uuid));

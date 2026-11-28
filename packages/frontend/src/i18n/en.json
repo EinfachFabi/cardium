@@ -121,6 +121,17 @@
     "emptyVal": "(cleared)",
     "entriesCount": "{count} changes"
   },
+  "confirm": {
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteFolderTitle": "Delete folder?",
+    "deleteTagTitle": "Delete tag?",
+    "deleteContactTitle": "Delete contact?"
+  },
+  "syncToast": {
+    "success": "Sync complete ({pulled} pulled, {pushed} pushed).",
+    "noServer": "No remote server address configured in Settings → Sync."
+  },
   "settings": {
     "title": "Settings",
     "close": "Close",
@@ -140,14 +151,14 @@
       "themes": {
         "standard-dark": "Standard Dark",
         "standard-light": "Standard Light",
+        "monokai": "Monokai",
         "nord": "Nord",
         "midnight": "Dracula",
-        "solarized-light": "Solarized",
-        "system": "System"
+        "solarized-light": "Solarized"
       },
       "zoomTitle": "View Size (Zoom)",
-      "zoomDesc": "Scale the entire interface to fit your screen and readability preference (125% default).",
-      "zoomReset": "Reset to 125% (Default)"
+      "zoomDesc": "Scale the entire interface to fit your screen and readability preference (100% default).",
+      "zoomReset": "Reset to 100%"
     },
     "language": {
       "sectionTitle": "Language",
@@ -160,7 +171,7 @@
       "clientDesc": "Synchronize contacts, folders, tags, and change history with a Cardium Docker container or another remote Cardium instance.",
       "enableSync": "Enable automatic sync with remote server",
       "serverUrl": "Remote Server Address",
-      "serverUrlPlaceholder": "https://cardium.example.com or http://192.168.1.50:4180",
+      "serverUrlPlaceholder": "192.168.2.10:4180 or https://cardium.example.com",
       "syncToken": "Auth Token",
       "syncTokenPlaceholder": "Paste server auth token",
       "proxyUrl": "Proxy Server (optional)",

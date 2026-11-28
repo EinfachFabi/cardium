@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   type AppSettings,
+  BASE_RENDER_SCALE,
   type Contact,
   type ContactAuditEntry,
   type ContactInput,
@@ -16,7 +17,7 @@ import {
 import { api } from './api';
 import { ContactDetailPane } from './components/ContactDetailPane';
 import { ContactListPane } from './components/ContactListPane';
-import { SettingsModal, type SettingsTab } from './components/SettingsModal';
+import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { useI18n } from './i18n/I18nContext';
 
@@ -48,52 +49,41 @@ export function App() {
 
   const [paneMode, setPaneMode] = useState<'view' | 'edit' | 'create'>('view');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('appearance');
   const [isSyncing, setIsSyncing] = useState(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const openSettings = (tab: SettingsTab = 'appearance') => {
-    setSettingsInitialTab(tab);
-    setIsSettingsOpen(true);
-  };
+  const showToast = useCallback((type: 'success' | 'error', text: string) => {
+    setToast({ type, text });
+  }, []);
 
-  // Apply selected theme (Standard Dark default, plus Standard Light, Nord, Dracula, Solarized, System)
   useEffect(() => {
-    const mode = settings?.theme ?? DEFAULT_THEME;
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Apply selected theme
+  useEffect(() => {
+    const resolved: ThemeId = settings?.theme ?? DEFAULT_THEME;
     const root = document.documentElement;
-
-    const applyTheme = () => {
-      const resolved: ThemeId =
-        mode === 'system'
-          ? window.matchMedia('(prefers-color-scheme: dark)').matches
-            ? 'standard-dark'
-            : 'standard-light'
-          : mode;
-
-      root.dataset.theme = resolved;
-      root.classList.toggle('dark', THEME_PALETTES[resolved].dark);
-      try {
-        localStorage.setItem('cardium.theme', mode);
-      } catch {
-        // ignore
-      }
-    };
-
-    applyTheme();
-    if (mode === 'system') {
-      const media = window.matchMedia('(prefers-color-scheme: dark)');
-      media.addEventListener('change', applyTheme);
-      return () => media.removeEventListener('change', applyTheme);
+    root.dataset.theme = resolved;
+    root.classList.toggle('dark', THEME_PALETTES[resolved]?.dark ?? true);
+    try {
+      localStorage.setItem('cardium.theme', resolved);
+    } catch {
+      // ignore
     }
   }, [settings?.theme]);
 
-  // Apply View Size / Zoom (125% default; native Electron webFrame zoom on Desktop, CSS zoom in Browser)
+  // Apply View Size / Zoom (100% in Settings renders at 110% via BASE_RENDER_SCALE)
   useEffect(() => {
     const factor = settings?.zoom_factor ?? DEFAULT_ZOOM_FACTOR;
+    const effectiveScale = Math.round(factor * BASE_RENDER_SCALE * 1000) / 1000;
     if (window.cardiumDesktop?.setZoomFactor) {
-      window.cardiumDesktop.setZoomFactor(factor);
+      window.cardiumDesktop.setZoomFactor(effectiveScale);
       (document.documentElement.style as unknown as { zoom: string }).zoom = '';
     } else {
-      (document.documentElement.style as unknown as { zoom: string }).zoom = String(factor);
+      (document.documentElement.style as unknown as { zoom: string }).zoom = String(effectiveScale);
     }
   }, [settings?.zoom_factor]);
 
@@ -292,31 +282,35 @@ export function App() {
     setSettings(updated);
   };
 
-  const handleRegenerateToken = async () => {
-    const updated = await api.regenerateServerToken();
-    setSettings(updated);
-  };
-
   const handleTriggerSync = async () => {
     setIsSyncing(true);
     try {
-      const { settings: nextSettings } = await api.triggerSync();
+      const { result, settings: nextSettings } = await api.triggerSync();
       setSettings(nextSettings);
       await refreshAllData();
-    } catch {
+      showToast(
+        'success',
+        t('syncToast.success', {
+          pulled: result.pulled.contacts,
+          pushed: result.pushed.contacts,
+        }),
+      );
+    } catch (err) {
       const refreshed = await api.getSettings().catch(() => null);
       if (refreshed) setSettings(refreshed);
+      showToast('error', err instanceof Error ? err.message : String(err));
     } finally {
       setIsSyncing(false);
     }
   };
 
+  // Bottom sidebar Sync button ONLY triggers sync — never opens Settings
   const handleSidebarSyncClick = () => {
-    if (settings?.sync_server_url && settings?.sync_token) {
-      void handleTriggerSync();
-    } else {
-      openSettings('sync');
+    if (!settings?.sync_server_url?.trim()) {
+      showToast('error', t('syncToast.noServer'));
+      return;
     }
+    void handleTriggerSync();
   };
 
   return (
@@ -352,7 +346,7 @@ export function App() {
         onMoveFolder={handleMoveFolder}
         onDeleteFolder={handleDeleteFolder}
         onMoveContactToFolder={handleMoveContactToFolder}
-        onOpenSettings={() => openSettings('appearance')}
+        onOpenSettings={() => setIsSettingsOpen(true)}
         onSyncClick={handleSidebarSyncClick}
       />
 
@@ -389,16 +383,27 @@ export function App() {
 
       {isSettingsOpen && settings && (
         <SettingsModal
-          initialTab={settingsInitialTab}
           settings={settings}
           tags={tags}
           isSyncing={isSyncing}
           onClose={() => setIsSettingsOpen(false)}
           onUpdateSettings={handleUpdateSettings}
-          onRegenerateServerToken={handleRegenerateToken}
           onTriggerSync={handleTriggerSync}
           onDataChanged={refreshAllData}
         />
+      )}
+
+      {toast && (
+        <div
+          className="fixed bottom-4 right-4 z-[70] max-w-sm rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-xl animate-modal-in"
+          style={{
+            backgroundColor: 'var(--bg-panel)',
+            borderColor: toast.type === 'error' ? 'var(--danger)' : 'var(--success)',
+            color: toast.type === 'error' ? 'var(--danger)' : 'var(--success)',
+          }}
+        >
+          {toast.text}
+        </div>
       )}
     </div>
   );

@@ -276,8 +276,26 @@ export class CardiumRepository {
     return Number(row.next) || 0;
   }
 
+  private hasChildFolders(uuid: string): boolean {
+    const row = this.db
+      .prepare(`SELECT 1 AS found FROM folders WHERE parent_uuid = ? AND deleted_at IS NULL LIMIT 1`)
+      .get(uuid) as unknown as { found?: number } | undefined;
+    return Boolean(row?.found);
+  }
+
   createFolder(name: string, parentUuid: string | null = null): Folder {
-    const parent = this.resolveFolderUuid(parentUuid);
+    let parent: string | null = null;
+    if (parentUuid) {
+      const parentFolder = this.getFolder(parentUuid);
+      if (!parentFolder) {
+        throw new Error('Parent folder not found.');
+      }
+      if (parentFolder.parent_uuid !== null) {
+        throw new Error('Folders can be nested at most 2 levels deep.');
+      }
+      parent = parentFolder.uuid;
+    }
+
     const now = new Date().toISOString();
     const uuid = randomUUID();
 
@@ -291,7 +309,7 @@ export class CardiumRepository {
     return this.getFolder(uuid)!;
   }
 
-  /** Renames and/or moves a folder. Throws on invalid moves (cycles or missing target). */
+  /** Renames and/or moves a folder. Enforces max depth of 2 levels (root -> subfolder). */
   updateFolder(uuid: string, patch: FolderInput): Folder | null {
     const existing = this.getFolder(uuid);
     if (!existing) return null;
@@ -305,12 +323,22 @@ export class CardiumRepository {
     }
 
     if (patch.parent_uuid !== undefined) {
-      const target = patch.parent_uuid ? this.resolveFolderUuid(patch.parent_uuid) : null;
-      if (patch.parent_uuid && !target) {
-        throw new Error('Target folder not found.');
-      }
-      if (target === uuid || (target && this.getDescendantFolderUuids(uuid).includes(target))) {
-        throw new Error('A folder cannot be moved into itself or one of its subfolders.');
+      let target: string | null = null;
+      if (patch.parent_uuid) {
+        const targetFolder = this.getFolder(patch.parent_uuid);
+        if (!targetFolder) {
+          throw new Error('Target folder not found.');
+        }
+        if (targetFolder.uuid === uuid || this.getDescendantFolderUuids(uuid).includes(targetFolder.uuid)) {
+          throw new Error('A folder cannot be moved into itself or one of its subfolders.');
+        }
+        if (targetFolder.parent_uuid !== null) {
+          throw new Error('Folders can be nested at most 2 levels deep.');
+        }
+        if (this.hasChildFolders(uuid)) {
+          throw new Error('Folders with subfolders cannot be moved inside another folder (maximum depth is 2 levels).');
+        }
+        target = targetFolder.uuid;
       }
       if (target !== existing.parent_uuid) {
         parent = target;
@@ -705,7 +733,7 @@ export class CardiumRepository {
     const lang = map.get('language');
     const rawTheme = map.get('theme');
     const theme =
-      rawTheme === 'dark' || rawTheme === 'trilium-dark'
+      rawTheme === 'dark' || rawTheme === 'trilium-dark' || rawTheme === 'system'
         ? 'standard-dark'
         : rawTheme === 'light' || rawTheme === 'trilium-light'
           ? 'standard-light'

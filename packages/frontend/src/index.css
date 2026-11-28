@@ -46,6 +46,28 @@
   --modal-backdrop: rgba(15, 23, 42, 0.45);
 }
 
+[data-theme="monokai"] {
+  --bg-app: #272822;
+  --bg-sidebar: #1e1f1c;
+  --bg-panel: #2f3129;
+  --bg-subtle: #22231e;
+  --bg-hover: #3b3d34;
+  --bg-active: #3a4a4e;
+  --border-color: #49483e;
+  --text-primary: #f8f8f2;
+  --text-secondary: #cfcfc2;
+  --text-muted: #a6a28c;
+  --accent: #66d9ef;
+  --accent-hover: #4ec9e0;
+  --accent-contrast: #1e1f1c;
+  --accent-soft: rgba(102, 217, 239, 0.16);
+  --danger: #f92672;
+  --danger-soft: rgba(249, 38, 114, 0.16);
+  --success: #a6e22e;
+  --success-soft: rgba(166, 226, 46, 0.16);
+  --modal-backdrop: rgba(15, 16, 13, 0.68);
+}
+
 [data-theme="nord"] {
   --bg-app: #2e3440;
   --bg-sidebar: #242933;

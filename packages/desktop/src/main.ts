@@ -9,6 +9,10 @@ let cardiumServer: CardiumServer | null = null;
 let splashWindow: BrowserWindow | null = null;
 let mainWindow: BrowserWindow | null = null;
 
+if (process.platform === 'win32') {
+  app.setAppUserModelId('io.cardium.addressbook');
+}
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
@@ -30,9 +34,10 @@ function resolveFrontendDir(): string {
 }
 
 function resolveWindowIcon(): string | undefined {
-  const packagedIcon = join(process.resourcesPath, 'icon.png');
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const packagedIcon = join(process.resourcesPath, iconFile);
   if (existsSync(packagedIcon)) return packagedIcon;
-  const devIcon = resolve(app.getAppPath(), 'build-resources/icon.png');
+  const devIcon = resolve(app.getAppPath(), 'build-resources', iconFile);
   return existsSync(devIcon) ? devIcon : undefined;
 }
 

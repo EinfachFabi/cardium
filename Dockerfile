@@ -30,6 +30,8 @@ ENV NODE_ENV=production \
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/backend/package.json ./packages/backend/
+COPY packages/frontend/package.json ./packages/frontend/
+COPY packages/desktop/package.json ./packages/desktop/
 
 RUN npm ci --omit=dev --workspace=@cardium/shared --workspace=@cardium/backend --ignore-scripts
 

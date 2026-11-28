@@ -53,8 +53,10 @@ export interface CardiumServer {
 }
 
 function verifyBearerToken(req: FastifyRequest, reply: FastifyReply, expectedToken: string): boolean {
+  // Open sync mode by default unless a server auth token (CARDIUM_SYNC_TOKEN) is configured
+  if (!expectedToken) return true;
   const auth = req.headers.authorization ?? '';
-  if (!expectedToken || !auth.startsWith('Bearer ')) {
+  if (!auth.startsWith('Bearer ')) {
     reply.code(401).send({ error: 'Unauthorized: valid Bearer token required.' });
     return false;
   }
@@ -229,9 +231,13 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
     const validation = validateFolderName(input.name ?? '');
     if (!validation.valid) return reply.code(400).send({ error: validation.error });
 
-    const folder = repo.createFolder(input.name!, input.parent_uuid ?? null);
-    triggerBackgroundSync();
-    return reply.code(201).send({ folder });
+    try {
+      const folder = repo.createFolder(input.name!, input.parent_uuid ?? null);
+      triggerBackgroundSync();
+      return reply.code(201).send({ folder });
+    } catch (err) {
+      return reply.code(400).send({ error: errorMessage(err) });
+    }
   });
 
   app.put<{ Params: { uuid: string } }>('/api/folders/:uuid', async (req, reply) => {

@@ -13,11 +13,21 @@ export const SUPPORTED_LANGUAGES: readonly LanguageOption[] = [
 
 // ---------- Themes & Appearance ----------
 
-export const THEME_IDS = ['standard-dark', 'standard-light', 'nord', 'midnight', 'solarized-light'] as const;
+export const THEME_IDS = [
+  'standard-dark',
+  'standard-light',
+  'monokai',
+  'nord',
+  'midnight',
+  'solarized-light',
+] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
-export type ThemeMode = ThemeId | 'system';
+export type ThemeMode = ThemeId;
 export const DEFAULT_THEME: ThemeId = 'standard-dark';
-export const DEFAULT_ZOOM_FACTOR = 1.25;
+/** User-facing default zoom factor (1.0 = "100%" in Settings). */
+export const DEFAULT_ZOOM_FACTOR = 1;
+/** Base render scale applied underneath zoom_factor so 100% in Settings renders at 110%. */
+export const BASE_RENDER_SCALE = 1.1;
 
 export interface ThemePalette {
   dark: boolean;
@@ -55,6 +65,17 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
     accent: '#2f6fb7',
     accentContrast: '#ffffff',
   },
+  monokai: {
+    dark: true,
+    app: '#272822',
+    sidebar: '#1e1f1c',
+    panel: '#2f3129',
+    border: '#49483e',
+    text: '#f8f8f2',
+    muted: '#a6a28c',
+    accent: '#66d9ef',
+    accentContrast: '#1e1f1c',
+  },
   nord: {
     dark: true,
     app: '#2e3440',
@@ -90,7 +111,7 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
   },
 };
 
-export const ZOOM_LEVELS: readonly number[] = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+export const ZOOM_LEVELS: readonly number[] = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75];
 
 export type RuntimeMode = 'desktop' | 'docker' | 'server';
 
