@@ -1,7 +1,9 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Building2,
   Cake,
+  Camera,
   Check,
   Copy,
   Download,
@@ -9,6 +11,7 @@ import {
   Folder as FolderIcon,
   History,
   Home,
+  Mail,
   MapPin,
   Phone,
   Save,
@@ -22,6 +25,7 @@ import {
 import type { Contact, ContactAuditEntry, ContactInput, Folder, Tag } from '@cardium/shared';
 import { api } from '../api';
 import { useI18n } from '../i18n/I18nContext';
+import { resizeImageFileToDataUrl } from '../utils/avatar';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface ContactDetailPaneProps {
@@ -32,6 +36,8 @@ interface ContactDetailPaneProps {
   tags: Tag[];
   defaultFolderUuid: string | null;
   defaultTagUuid: string | null;
+  hiddenOnMobile?: boolean;
+  onMobileBack?: () => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onSave: (input: ContactInput) => Promise<void>;
@@ -43,6 +49,8 @@ const EMPTY_FORM: ContactInput = {
   middle_name: '',
   last_name: '',
   birthday: '',
+  email_private: '',
+  email_work: '',
   phone_mobile: '',
   phone_home: '',
   phone_work: '',
@@ -51,6 +59,7 @@ const EMPTY_FORM: ContactInput = {
   postal_code: '',
   city: '',
   notes: '',
+  photo: '',
   tag_uuids: [],
   folder_uuid: null,
 };
@@ -95,6 +104,8 @@ export function ContactDetailPane({
   tags,
   defaultFolderUuid,
   defaultTagUuid,
+  hiddenOnMobile = false,
+  onMobileBack,
   onStartEdit,
   onCancelEdit,
   onSave,
@@ -106,6 +117,8 @@ export function ContactDetailPane({
   const [isSaving, setIsSaving] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const folderOptions = useMemo(() => buildFolderOptions(folders), [folders]);
   const folderByUuid = useMemo(() => new Map(folders.map((f) => [f.uuid, f])), [folders]);
@@ -124,6 +137,8 @@ export function ContactDetailPane({
         middle_name: contact.middle_name,
         last_name: contact.last_name,
         birthday: contact.birthday,
+        email_private: contact.email_private,
+        email_work: contact.email_work,
         phone_mobile: contact.phone_mobile,
         phone_home: contact.phone_home,
         phone_work: contact.phone_work,
@@ -132,11 +147,32 @@ export function ContactDetailPane({
         postal_code: contact.postal_code,
         city: contact.city,
         notes: contact.notes,
+        photo: contact.photo,
         folder_uuid: contact.folder_uuid ?? null,
         tag_uuids: contact.tags.map((tag) => tag.uuid),
       });
     }
   }, [mode, contact, defaultFolderUuid, defaultTagUuid]);
+
+  const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, 256);
+      setForm((prev) => ({ ...prev, photo: dataUrl }));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleFormKeyDown = (e: ReactKeyboardEvent<HTMLFormElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      formRef.current?.requestSubmit();
+    }
+  };
 
   const copyToClipboard = async (key: string, text: string) => {
     try {
@@ -190,36 +226,81 @@ export function ContactDetailPane({
 
   if (mode === 'view' && !contact) {
     return (
-      <main className="flex-1 flex items-center justify-center p-8" style={{ backgroundColor: 'var(--bg-app)' }}>
-        <div className="text-center max-w-sm space-y-2.5">
+      <main
+        className={`${hiddenOnMobile ? 'hidden md:flex' : 'flex'} flex-1 flex-col`}
+        style={{ backgroundColor: 'var(--bg-app)' }}
+      >
+        {onMobileBack && (
           <div
-            className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
-            style={{ backgroundColor: 'var(--bg-sidebar)', color: 'var(--text-muted)' }}
+            className="md:hidden h-14 px-4 flex items-center border-b shrink-0"
+            style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
           >
-            <User className="w-7 h-7" />
+            <button
+              type="button"
+              onClick={onMobileBack}
+              className="flex items-center gap-1.5 text-sm font-semibold cursor-pointer"
+              style={{ color: 'var(--accent)' }}
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{t('mobile.backToList')}</span>
+            </button>
           </div>
-          <h2 className="text-base font-semibold" style={{ color: 'var(--text-secondary)' }}>
-            {t('contact.noSelectionTitle')}
-          </h2>
-          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-            {t('contact.noSelectionHint')}
-          </p>
+        )}
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="text-center max-w-sm space-y-2.5">
+            <div
+              className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center"
+              style={{ backgroundColor: 'var(--bg-sidebar)', color: 'var(--text-muted)' }}
+            >
+              <User className="w-7 h-7" />
+            </div>
+            <h2 className="text-base font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              {t('contact.noSelectionTitle')}
+            </h2>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+              {t('contact.noSelectionHint')}
+            </p>
+          </div>
         </div>
       </main>
     );
   }
 
   if (mode === 'create' || mode === 'edit') {
+    const formInitials =
+      ((form.first_name.trim()[0] ?? '') + (form.last_name.trim()[0] ?? '')).toUpperCase() || '?';
+
     return (
-      <main className="flex-1 overflow-y-auto" style={{ backgroundColor: 'var(--bg-app)' }}>
-        <form onSubmit={handleSubmit} className="max-w-3xl mx-auto p-6 space-y-5">
+      <main
+        className={`${hiddenOnMobile ? 'hidden md:block' : 'block'} flex-1 overflow-y-auto`}
+        style={{ backgroundColor: 'var(--bg-app)' }}
+      >
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          onKeyDown={handleFormKeyDown}
+          className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5"
+        >
           <div
-            className="flex items-center justify-between pb-4 border-b"
+            className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b"
             style={{ borderColor: 'var(--border-color)' }}
           >
-            <h1 className="text-lg font-semibold">
-              {mode === 'create' ? t('contact.createTitle') : t('contact.editTitle')}
-            </h1>
+            <div className="flex items-center gap-2">
+              {onMobileBack && (
+                <button
+                  type="button"
+                  onClick={onCancelEdit}
+                  className="md:hidden p-1.5 -ml-1 rounded-lg cursor-pointer hover:bg-[var(--bg-hover)]"
+                  style={{ color: 'var(--text-secondary)' }}
+                  aria-label={t('mobile.backToList')}
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              )}
+              <h1 className="text-lg font-semibold">
+                {mode === 'create' ? t('contact.createTitle') : t('contact.editTitle')}
+              </h1>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -237,6 +318,7 @@ export function ContactDetailPane({
               <button
                 type="submit"
                 disabled={isSaving}
+                title="Ctrl+Enter"
                 className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 style={{
                   backgroundColor: 'var(--accent)',
@@ -274,6 +356,66 @@ export function ContactDetailPane({
               <User className="w-4 h-4" />
               {t('contact.sections.person')}
             </h2>
+
+            {/* Avatar upload */}
+            <div className="flex flex-wrap items-center gap-4 pb-1">
+              {form.photo ? (
+                <img
+                  src={form.photo}
+                  alt=""
+                  className="w-16 h-16 rounded-full object-cover border shrink-0"
+                  style={{ borderColor: 'var(--border-color)' }}
+                />
+              ) : (
+                <div
+                  className="w-16 h-16 rounded-full flex items-center justify-center text-lg font-semibold shrink-0"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  {formInitials}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => void handlePhotoSelect(e)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{form.photo ? t('contact.photo.change') : t('contact.photo.upload')}</span>
+                  </button>
+                  {form.photo && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, photo: '' }))}
+                      className="px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer hover:bg-[var(--danger-soft)]"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        borderColor: 'var(--border-color)',
+                        color: 'var(--danger)',
+                      }}
+                    >
+                      {t('contact.photo.remove')}
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {t('contact.photo.hint')}
+                </p>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
@@ -320,6 +462,45 @@ export function ContactDetailPane({
                 className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
                 style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
               />
+            </div>
+          </div>
+
+          {/* Emails */}
+          <div
+            className="p-5 rounded-xl border space-y-3.5"
+            style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
+          >
+            <h2
+              className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <Mail className="w-4 h-4" />
+              {t('contact.sections.emails')}
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">{t('contact.fields.email_private')}</label>
+                <input
+                  type="email"
+                  value={form.email_private ?? ''}
+                  onChange={(e) => setForm({ ...form, email_private: e.target.value })}
+                  placeholder={t('contact.placeholders.email_private')}
+                  className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
+                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">{t('contact.fields.email_work')}</label>
+                <input
+                  type="email"
+                  value={form.email_work ?? ''}
+                  onChange={(e) => setForm({ ...form, email_work: e.target.value })}
+                  placeholder={t('contact.placeholders.email_work')}
+                  className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
+                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                />
+              </div>
             </div>
           </div>
 
@@ -540,15 +721,54 @@ export function ContactDetailPane({
     return segments.length > 0 ? segments.join(' / ') : null;
   })();
 
+  const viewInitials =
+    ((c.first_name.trim()[0] ?? '') + (c.last_name.trim()[0] ?? '')).toUpperCase() || '?';
+
   return (
-    <main className="flex-1 overflow-y-auto" style={{ backgroundColor: 'var(--bg-app)' }}>
-      <div className="max-w-3xl mx-auto p-6 space-y-5">
+    <main
+      className={`${hiddenOnMobile ? 'hidden md:block' : 'block'} flex-1 overflow-y-auto`}
+      style={{ backgroundColor: 'var(--bg-app)' }}
+    >
+      {onMobileBack && (
+        <div
+          className="md:hidden h-14 px-4 flex items-center border-b shrink-0 sticky top-0 z-10"
+          style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+        >
+          <button
+            type="button"
+            onClick={onMobileBack}
+            className="flex items-center gap-1.5 text-sm font-semibold cursor-pointer"
+            style={{ color: 'var(--accent)' }}
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t('mobile.backToList')}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5">
         <div
           className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b"
           style={{ borderColor: 'var(--border-color)' }}
         >
-          <div className="space-y-2 min-w-0">
-            <h1 className="text-2xl font-bold leading-snug tracking-tight break-words">{fullName}</h1>
+          <div className="flex items-start gap-4 min-w-0">
+            {c.photo ? (
+              <img
+                src={c.photo}
+                alt=""
+                className="w-16 h-16 rounded-full object-cover border shrink-0"
+                style={{ borderColor: 'var(--border-color)' }}
+              />
+            ) : (
+              <div
+                className="w-16 h-16 rounded-full flex items-center justify-center text-lg font-semibold shrink-0"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                {viewInitials}
+              </div>
+            )}
+            <div className="space-y-2 min-w-0">
+              <h1 className="text-2xl font-bold leading-snug tracking-tight break-words">{fullName}</h1>
             <div className="flex flex-wrap items-center gap-2">
               {assignedFolderPath && (
                 <span
@@ -586,8 +806,9 @@ export function ContactDetailPane({
               )}
             </div>
           </div>
+          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a
               href={api.getSingleContactVcardUrl(c.uuid, '3.0')}
               download
@@ -630,6 +851,62 @@ export function ContactDetailPane({
             </button>
           </div>
         </div>
+
+        {/* Emails Card */}
+        {(c.email_private || c.email_work) && (
+          <div
+            className="p-4 rounded-xl border space-y-3"
+            style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
+          >
+            <h2
+              className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              {t('contact.sections.emails')}
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-sm">
+              {[
+                { key: 'email_private', val: c.email_private, Icon: Home },
+                { key: 'email_work', val: c.email_work, Icon: Building2 },
+              ].map(({ key, val, Icon }) => (
+                <div key={key} className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="flex items-center gap-1.5 text-xs shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    <Icon className="w-3.5 h-3.5" />
+                    {t(`contact.fields.${key}`)}:
+                  </span>
+                  {val ? (
+                    <span className="flex items-center gap-1.5 font-medium min-w-0">
+                      <a
+                        href={`mailto:${val}`}
+                        className="hover:underline truncate"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        {val}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void copyToClipboard(key, val)}
+                        title={t('contact.copy')}
+                        className="p-1 rounded cursor-pointer hover:opacity-75 shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {copiedKey === key ? (
+                          <Check className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--text-muted)' }}>{t('contact.emptyValue')}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div

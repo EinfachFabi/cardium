@@ -12,6 +12,10 @@ Bidirectional live sync across Docker, Windows, and Linux, plus a fix for one-wa
 - **Immediate Startup, Reconnect & Wake Sync:** Desktop apps (Windows & Linux) and Docker instances now sync immediately on startup, upon network reconnect, and when waking from sleep or unlocking the screen. Pending local changes are flushed cleanly on app quit and container shutdown (`SIGINT`/`SIGTERM`).
 - **Clock-Skew-Proof Bidirectional Sync:** Replaced wall-clock `last_sync_at` cursors with per-instance SQLite change revisions (`sync_rev`) and monotonic `updated_at` timestamps so contacts, folders, tags, and deletions created or edited on Windows/Linux always sync reliably back to Docker even when system clocks differ.
 - **Docker Sync Env Var:** Added optional `CARDIUM_SYNC_SERVER_URL` environment variable to pre-configure upstream sync on Docker/server deployments.
+- **Email Addresses & Contact Avatars:** Added private and work email fields (searchable, audited in change history, and included in vCard/CSV/CardDAV/Sync) as well as optional contact profile photos (auto-cropped and scaled to compact 256×256 JPEG, synced between instances, and embedded as `PHOTO` in vCard 3.0/4.0 and CardDAV).
+- **Upcoming Birthdays & `.ics` Calendar Feed:** Added an Upcoming Birthdays view in the sidebar (next 30 days or all birthdays with countdown & turning age) and a read-only `/api/birthdays.ics` iCalendar feed for subscribing in calendar apps.
+- **Keyboard Shortcuts, Bulk Actions & Duplicate Merge:** Added keyboard shortcuts (`Ctrl+K`/`Ctrl+F`, `Ctrl+N`, `E`, `Ctrl+Enter`, `↑`/`↓`), multi-select bulk actions (move folder, add tag, export `.vcf`, delete) via checkboxes or `Shift+Click`, and automatic duplicate detection & merge (by name, phone number, or email).
+- **Mobile Responsive Web Layout:** Automatically switches to a mobile navigation drawer and list/detail toggle on narrow screens so the Docker web UI works smoothly on smartphones.
 - **Version `v0.2.0`:** Updated application version across the sidebar header, `Settings -> Info & Updates`, Docker image, and desktop packages.
 
 ### Docker Image

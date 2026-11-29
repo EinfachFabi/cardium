@@ -6,11 +6,14 @@ import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import {
   APP_VERSION,
+  type BulkContactAction,
   DEFAULT_UPDATE_REPO,
+  findDuplicateGroups,
   type ImportSummary,
   isContactSortField,
   isSortDirection,
   type JsonBackupPayload,
+  type MergeContactsRequest,
   normalizeContactInput,
   normalizeFolderInput,
   normalizeTagInput,
@@ -26,6 +29,7 @@ import { registerCardDavRoutes } from './carddav.js';
 import { type CsvFormat, parseContactsFromCsv, serializeContactsToCsv } from './csv.js';
 import { type DatabaseSync, openDatabase } from './db.js';
 import { ChangeHub } from './changeHub.js';
+import { serializeBirthdaysToIcs } from './ics.js';
 import { CardiumRepository } from './repository.js';
 import { SyncService } from './syncService.js';
 import { checkForUpdates } from './updateService.js';
@@ -186,6 +190,114 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
       sortDir: isSortDirection(req.query.sortDir) ? req.query.sortDir : 'asc',
     });
     return { contacts };
+  });
+
+  app.get('/api/contacts/duplicates', async () => {
+    return { groups: findDuplicateGroups(repo.listContacts()) };
+  });
+
+  app.post('/api/contacts/bulk', async (req, reply) => {
+    const body = (req.body ?? {}) as Partial<BulkContactAction> & { contact_uuids?: unknown };
+    if (!Array.isArray(body.contact_uuids) || body.contact_uuids.length === 0) {
+      return reply.code(400).send({ error: 'contact_uuids must be a non-empty array.' });
+    }
+    const uuids = body.contact_uuids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+    if (uuids.length === 0) {
+      return reply.code(400).send({ error: 'No valid contact UUIDs provided.' });
+    }
+
+    try {
+      let actionPayload: BulkContactAction;
+      if (body.action === 'move_folder') {
+        const folderUuid =
+          typeof (body as { folder_uuid?: unknown }).folder_uuid === 'string' &&
+          (body as { folder_uuid: string }).folder_uuid.trim()
+            ? (body as { folder_uuid: string }).folder_uuid.trim()
+            : null;
+        actionPayload = { action: 'move_folder', contact_uuids: uuids, folder_uuid: folderUuid };
+      } else if (body.action === 'add_tag' || body.action === 'remove_tag') {
+        const tagUuid = typeof (body as { tag_uuid?: unknown }).tag_uuid === 'string'
+          ? (body as { tag_uuid: string }).tag_uuid.trim()
+          : '';
+        if (!tagUuid) return reply.code(400).send({ error: 'tag_uuid is required.' });
+        actionPayload = { action: body.action, contact_uuids: uuids, tag_uuid: tagUuid };
+      } else if (body.action === 'delete') {
+        actionPayload = { action: 'delete', contact_uuids: uuids };
+      } else {
+        return reply.code(400).send({ error: 'Unsupported bulk action.' });
+      }
+
+      const result = repo.applyBulkContactAction(actionPayload);
+      if (result.affected > 0) triggerBackgroundSync();
+      return result;
+    } catch (err) {
+      return reply.code(400).send({ error: errorMessage(err) });
+    }
+  });
+
+  app.post('/api/contacts/merge', async (req, reply) => {
+    const body = (req.body ?? {}) as Partial<MergeContactsRequest>;
+    if (typeof body.primary_uuid !== 'string' || !body.primary_uuid.trim()) {
+      return reply.code(400).send({ error: 'primary_uuid is required.' });
+    }
+    if (!Array.isArray(body.duplicate_uuids) || body.duplicate_uuids.length === 0) {
+      return reply.code(400).send({ error: 'duplicate_uuids must be a non-empty array.' });
+    }
+    if (!body.merged_input || typeof body.merged_input !== 'object') {
+      return reply.code(400).send({ error: 'merged_input is required.' });
+    }
+
+    try {
+      const contact = repo.mergeContacts(body.primary_uuid.trim(), body.duplicate_uuids, body.merged_input);
+      triggerBackgroundSync();
+      return { contact, history: repo.getContactHistory(contact.uuid) };
+    } catch (err) {
+      return reply.code(400).send({ error: errorMessage(err) });
+    }
+  });
+
+  app.post('/api/contacts/export/vcard', async (req, reply) => {
+    const body = (req.body ?? {}) as { uuids?: unknown; version?: unknown };
+    const version = body.version === '4.0' ? '4.0' : '3.0';
+    let contacts = repo.listContacts();
+    if (Array.isArray(body.uuids) && body.uuids.length > 0) {
+      const allowed = new Set(body.uuids.filter((id): id is string => typeof id === 'string'));
+      contacts = contacts.filter((c) => allowed.has(c.uuid));
+    }
+    const content = serializeContactsToVCard(contacts, version);
+    return reply
+      .header('Content-Disposition', `attachment; filename="cardium-selected-contacts-v${version}.vcf"`)
+      .type('text/vcard; charset=utf-8')
+      .send(content);
+  });
+
+  app.get<{ Querystring: { token?: string } }>('/api/birthdays.ics', async (req, reply) => {
+    const expectedToken = repo.getSettings().server_auth_token;
+    if (expectedToken) {
+      const queryToken = req.query.token?.trim() ?? '';
+      const auth = req.headers.authorization ?? '';
+      let authorized = queryToken === expectedToken;
+      if (!authorized && auth.startsWith('Bearer ')) {
+        authorized = auth.slice(7).trim() === expectedToken;
+      } else if (!authorized && auth.startsWith('Basic ')) {
+        const decoded = Buffer.from(auth.slice(6).trim(), 'base64').toString('utf8');
+        const colonIdx = decoded.indexOf(':');
+        const password = colonIdx >= 0 ? decoded.slice(colonIdx + 1) : decoded;
+        authorized = password === expectedToken;
+      }
+      if (!authorized) {
+        return reply
+          .header('WWW-Authenticate', 'Basic realm="Cardium Birthdays"')
+          .code(401)
+          .send('Unauthorized');
+      }
+    }
+
+    const ics = serializeBirthdaysToIcs(repo.listContacts());
+    return reply
+      .header('Content-Disposition', 'inline; filename="cardium-birthdays.ics"')
+      .type('text/calendar; charset=utf-8')
+      .send(ics);
   });
 
   app.get<{ Params: { uuid: string } }>('/api/contacts/:uuid', async (req, reply) => {
@@ -380,9 +492,14 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
     return summary;
   };
 
-  app.get<{ Querystring: { version?: string } }>('/api/export/vcard', async (req, reply) => {
+  app.get<{ Querystring: { version?: string; uuids?: string } }>('/api/export/vcard', async (req, reply) => {
     const version = req.query.version === '4.0' ? '4.0' : '3.0';
-    const content = serializeContactsToVCard(repo.listContacts(), version);
+    let contacts = repo.listContacts();
+    if (req.query.uuids && req.query.uuids.trim()) {
+      const allowed = new Set(req.query.uuids.split(',').map((s) => s.trim()).filter(Boolean));
+      contacts = contacts.filter((c) => allowed.has(c.uuid));
+    }
+    const content = serializeContactsToVCard(contacts, version);
     return reply
       .header('Content-Disposition', `attachment; filename="cardium-contacts-v${version}.vcf"`)
       .type('text/vcard; charset=utf-8')

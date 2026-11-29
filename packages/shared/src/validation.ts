@@ -13,6 +13,9 @@ import {
 
 const DATE_REGEX = /^(\d{4}-\d{2}-\d{2}|--\d{2}-\d{2})$/;
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHOTO_DATA_URL_REGEX = /^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/i;
+export const MAX_PHOTO_DATA_URL_LENGTH = 350_000;
 
 export function cleanString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -36,6 +39,8 @@ export function normalizeContactInput(raw: Partial<ContactInput> | Record<string
     last_name: cleanString(raw.last_name),
     middle_name: cleanString(raw.middle_name),
     birthday: cleanString(raw.birthday),
+    email_private: cleanString(raw.email_private),
+    email_work: cleanString(raw.email_work),
     phone_home: cleanString(raw.phone_home),
     phone_work: cleanString(raw.phone_work),
     phone_mobile: cleanString(raw.phone_mobile),
@@ -50,6 +55,9 @@ export function normalizeContactInput(raw: Partial<ContactInput> | Record<string
   if ('folder_uuid' in raw) {
     result.folder_uuid = optionalUuid(raw.folder_uuid);
   }
+  if ('photo' in raw && raw.photo !== undefined) {
+    result.photo = typeof raw.photo === 'string' ? raw.photo.trim().replace(/\s+/g, '') : '';
+  }
 
   return result;
 }
@@ -60,6 +68,20 @@ export function validateContactInput(input: ContactInput): { valid: boolean; err
   }
   if (input.birthday && !DATE_REGEX.test(input.birthday)) {
     return { valid: false, error: 'Birthday must be in YYYY-MM-DD format.' };
+  }
+  if (input.email_private && !EMAIL_REGEX.test(input.email_private)) {
+    return { valid: false, error: 'Private email address is invalid.' };
+  }
+  if (input.email_work && !EMAIL_REGEX.test(input.email_work)) {
+    return { valid: false, error: 'Work email address is invalid.' };
+  }
+  if (input.photo) {
+    if (input.photo.length > MAX_PHOTO_DATA_URL_LENGTH) {
+      return { valid: false, error: 'Contact photo is too large (max 256 KB).' };
+    }
+    if (!PHOTO_DATA_URL_REGEX.test(input.photo)) {
+      return { valid: false, error: 'Contact photo must be a valid base64 WebP, JPEG, PNG, or GIF data URL.' };
+    }
   }
   return { valid: true };
 }

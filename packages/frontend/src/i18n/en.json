@@ -5,6 +5,8 @@
   },
   "sidebar": {
     "allContacts": "All Contacts",
+    "birthdays": "Upcoming Birthdays",
+    "duplicates": "Duplicates",
     "folders": "Folders",
     "addFolder": "New folder",
     "addSubfolder": "Add subfolder",
@@ -30,7 +32,7 @@
   },
   "toolbar": {
     "newContact": "New Contact",
-    "searchPlaceholder": "Search name, phone, address, tags, notes...",
+    "searchPlaceholder": "Search name, email, phone, address, tags, notes... (Ctrl+K)",
     "clearSearch": "Clear search",
     "sortBy": "Sort by",
     "sortAsc": "Sort ascending",
@@ -69,6 +71,7 @@
     "noFolder": "No folder (Root)",
     "sections": {
       "person": "Person",
+      "emails": "Email Addresses",
       "phones": "Phone Numbers",
       "address": "Address",
       "organization": "Folder & Tags",
@@ -82,6 +85,8 @@
       "middle_name": "Middle Name",
       "last_name": "Last Name",
       "birthday": "Birthday",
+      "email_private": "Private Email",
+      "email_work": "Work Email",
       "phone_mobile": "Mobile Phone",
       "phone_home": "Home Phone",
       "phone_work": "Work Phone",
@@ -97,6 +102,8 @@
       "middle_name": "Optional",
       "last_name": "e.g. Lovelace",
       "birthday": "YYYY-MM-DD",
+      "email_private": "ada@example.com",
+      "email_work": "ada@company.com",
       "phone_mobile": "+1 555 0199",
       "phone_home": "+1 555 0100",
       "phone_work": "+1 555 0150",
@@ -105,6 +112,12 @@
       "postal_code": "10115",
       "city": "London",
       "notes": "Additional details, directions, or personal notes..."
+    },
+    "photo": {
+      "upload": "Upload Photo",
+      "change": "Change Photo",
+      "remove": "Remove",
+      "hint": "Automatically cropped & scaled (256×256 JPEG, synced & embedded in vCard/CardDAV)."
     },
     "validation": {
       "nameRequired": "Please enter at least a first name or last name."
@@ -127,6 +140,56 @@
     "deleteFolderTitle": "Delete folder?",
     "deleteTagTitle": "Delete tag?",
     "deleteContactTitle": "Delete contact?"
+  },
+  "birthdays": {
+    "title": "Upcoming Birthdays",
+    "next30Days": "Next 30 days",
+    "allBirthdays": "All birthdays",
+    "today": "Today!",
+    "tomorrow": "Tomorrow",
+    "inDays": "in {days} days",
+    "turnsAge": "Turns {age}",
+    "empty30Days": "No birthdays in the next 30 days.",
+    "emptyAll": "No contacts have a birthday set yet.",
+    "icsFeedLabel": "Calendar Feed (.ics)",
+    "copyIcsUrl": "Copy .ics URL",
+    "downloadIcs": "Download .ics"
+  },
+  "bulk": {
+    "selectMode": "Select contacts",
+    "selectedCount": "{count} selected",
+    "selectAll": "Select all",
+    "clear": "Clear",
+    "moveFolder": "Move to folder...",
+    "addTag": "Add tag...",
+    "exportVcf": "Export .vcf",
+    "delete": "Delete",
+    "confirmDeleteTitle": "Delete selected contacts?",
+    "confirmDeleteMsg": "Are you sure you want to delete {count} selected contacts?",
+    "doneMoved": "Moved {count} contacts.",
+    "doneTagged": "Updated tags on {count} contacts.",
+    "doneDeleted": "Deleted {count} contacts."
+  },
+  "duplicates": {
+    "title": "Duplicate Detection & Merge",
+    "subtitle": "Review contacts with matching names, phone numbers, or email addresses and merge them cleanly.",
+    "noDuplicates": "No duplicate contacts found.",
+    "groupsCount": "{count} duplicate groups",
+    "groupsCountOne": "1 duplicate group",
+    "primaryLabel": "Primary record",
+    "reasons": {
+      "name": "Same name",
+      "phone": "Same phone",
+      "email": "Same email"
+    },
+    "mergedPreview": "Merged Contact",
+    "mergeButton": "Merge Contacts",
+    "merging": "Merging...",
+    "mergedToast": "Merged {count} contacts into one."
+  },
+  "mobile": {
+    "backToList": "Contacts",
+    "openMenu": "Open menu"
   },
   "syncToast": {
     "success": "Sync complete ({pulled} pulled, {pushed} pushed).",
@@ -207,7 +270,12 @@
       "exportCsvCardium": "Export Cardium CSV",
       "exportCsvGoogle": "Export Google Contacts CSV",
       "importCsv": "Import CSV File",
-      "importResult": "Import finished: {imported} added, {updated} updated, {tagsCreated} new tags ({skipped} skipped)."
+      "importResult": "Import finished: {imported} added, {updated} updated, {tagsCreated} new tags ({skipped} skipped).",
+      "birthdaysIcsTitle": "Birthdays Calendar Feed (.ics)",
+      "birthdaysIcsDesc": "Subscribe to this read-only iCalendar URL in Apple Calendar, Google Calendar, Thunderbird, or Nextcloud to get yearly birthday reminders.",
+      "duplicatesTitle": "Duplicate Detection & Merge",
+      "duplicatesDesc": "Find contacts with matching names, phone numbers, or email addresses after an import and merge them.",
+      "openDuplicates": "Find & Merge Duplicates"
     },
     "backup": {
       "sectionTitle": "Backup & Restore",

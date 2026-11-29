@@ -2,10 +2,12 @@ import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useSt
 import {
   AlertTriangle,
   BookUser,
+  Calendar,
   Check,
   CheckCircle2,
   Cloud,
   Copy,
+  CopyCheck,
   Database,
   Download,
   ExternalLink,
@@ -55,6 +57,7 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onTriggerSync: () => Promise<void>;
   onDataChanged: () => Promise<void>;
+  onOpenDuplicates?: () => void;
 }
 
 const TAG_COLOR_PRESETS = ['#3b82f6', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b'];
@@ -68,6 +71,7 @@ export function SettingsModal({
   onUpdateSettings,
   onTriggerSync,
   onDataChanged,
+  onOpenDuplicates,
 }: SettingsModalProps) {
   const { t, language, setLanguage, formatTagName } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
@@ -849,6 +853,99 @@ export function SettingsModal({
                         <Upload className="w-3.5 h-3.5" />
                         {t('settings.importExport.importCsv')}
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Duplicate Detection & Merge */}
+                  {onOpenDuplicates && (
+                    <div
+                      className="rounded-xl border p-4 space-y-3"
+                      style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <CopyCheck className="w-4.5 h-4.5 mt-0.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                        <div>
+                          <div className="text-sm font-semibold">{t('settings.importExport.duplicatesTitle')}</div>
+                          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                            {t('settings.importExport.duplicatesDesc')}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenDuplicates();
+                        }}
+                        className="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
+                        style={{
+                          backgroundColor: 'var(--bg-panel)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        <CopyCheck className="w-3.5 h-3.5" />
+                        <span>{t('settings.importExport.openDuplicates')}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Birthdays Calendar Feed (.ics) */}
+                  <div
+                    className="rounded-xl border p-4 space-y-3"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <Calendar className="w-4.5 h-4.5 mt-0.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                      <div>
+                        <div className="text-sm font-semibold">{t('settings.importExport.birthdaysIcsTitle')}</div>
+                        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {t('settings.importExport.birthdaysIcsDesc')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={api.getBirthdaysIcsUrl(settings.server_auth_token)}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs font-mono outline-none"
+                        style={{
+                          backgroundColor: 'var(--bg-panel)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void copyText('ics', api.getBirthdaysIcsUrl(settings.server_auth_token))}
+                        className="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
+                        style={{
+                          backgroundColor: 'var(--bg-panel)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {copiedKey === 'ics' ? (
+                          <Check className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedKey === 'ics' ? t('contact.copied') : t('birthdays.copyIcsUrl')}</span>
+                      </button>
+                      <a
+                        href={api.getBirthdaysIcsUrl(settings.server_auth_token)}
+                        download="cardium-birthdays.ics"
+                        className="px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 no-underline hover:bg-[var(--bg-hover)]"
+                        style={{
+                          backgroundColor: 'var(--bg-panel)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{t('birthdays.downloadIcs')}</span>
+                      </a>
                     </div>
                   </div>
                 </div>

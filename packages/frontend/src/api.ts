@@ -1,13 +1,16 @@
 import type {
   AppSettings,
+  BulkContactAction,
   ChangeWaitResponse,
   Contact,
   ContactAuditEntry,
   ContactInput,
   ContactListQuery,
+  DuplicateGroup,
   Folder,
   FolderInput,
   ImportSummary,
+  MergeContactsRequest,
   SyncRunResult,
   SyncTestResult,
   SystemInfo,
@@ -100,6 +103,46 @@ export const api = {
 
   getSingleContactVcardUrl(uuid: string, version: '3.0' | '4.0' = '3.0'): string {
     return `/api/contacts/${encodeURIComponent(uuid)}/export/vcard?version=${version}`;
+  },
+
+  async bulkAction(payload: BulkContactAction): Promise<{ affected: number }> {
+    return requestJson<{ affected: number }>('/api/contacts/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async exportSelectedVcard(uuids: string[], version: '3.0' | '4.0' = '3.0'): Promise<string> {
+    const res = await fetch('/api/contacts/export/vcard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/vcard' },
+      body: JSON.stringify({ uuids, version }),
+    });
+    if (!res.ok) {
+      throw new Error(`Export failed (${res.status})`);
+    }
+    return res.text();
+  },
+
+  async getDuplicates(): Promise<DuplicateGroup[]> {
+    const res = await requestJson<{ groups: DuplicateGroup[] }>('/api/contacts/duplicates');
+    return res.groups;
+  },
+
+  async mergeContacts(
+    payload: MergeContactsRequest,
+  ): Promise<{ contact: Contact; history: ContactAuditEntry[] }> {
+    return requestJson<{ contact: Contact; history: ContactAuditEntry[] }>('/api/contacts/merge', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getBirthdaysIcsUrl(serverToken?: string): string {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const token = serverToken?.trim();
+    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+    return `${origin}/api/birthdays.ics${qs}`;
   },
 
   // Folders

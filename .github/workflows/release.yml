@@ -63,8 +63,10 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs");
-            const tag = process.env.RELEASE_TAG || "";
-            const version = tag.replace(/^v/, "");
+            const rawTag = (process.env.RELEASE_TAG || "").trim();
+            const version = rawTag.replace(/^v+/i, "");
+            const normalizedTag = `v${version}`;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=${normalizedTag}\n`);
             const lines = fs.existsSync("CHANGELOG.md")
               ? fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/)
               : [];
@@ -89,10 +91,10 @@ jobs:
             if (body) {
               fs.writeFileSync("release-notes.md", body + "\n", "utf8");
               fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=true\n");
-              console.log(`Extracted ${body.length} chars of release notes for ${tag}`);
+              console.log(`Extracted ${body.length} chars of release notes for ${normalizedTag}`);
             } else {
               fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=false\n");
-              console.log(`No CHANGELOG.md entry found for ${tag}; falling back to auto-generated notes`);
+              console.log(`No CHANGELOG.md entry found for ${normalizedTag}; falling back to auto-generated notes`);
             }
           '
 
@@ -100,8 +102,8 @@ jobs:
         if: steps.notes.outputs.has_notes == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ steps.notes.outputs.tag }}
+          name: ${{ steps.notes.outputs.tag }}
           body_path: release-notes.md
           draft: false
           prerelease: false
@@ -116,8 +118,8 @@ jobs:
         if: steps.notes.outputs.has_notes != 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ steps.notes.outputs.tag }}
+          name: ${{ steps.notes.outputs.tag }}
           generate_release_notes: true
           draft: false
           prerelease: false

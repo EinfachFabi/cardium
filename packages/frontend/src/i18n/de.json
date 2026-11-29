@@ -5,6 +5,8 @@
   },
   "sidebar": {
     "allContacts": "Alle Kontakte",
+    "birthdays": "Nächste Geburtstage",
+    "duplicates": "Duplikate",
     "folders": "Ordner",
     "addFolder": "Neuer Ordner",
     "addSubfolder": "Unterordner anlegen",
@@ -30,7 +32,7 @@
   },
   "toolbar": {
     "newContact": "Neuer Kontakt",
-    "searchPlaceholder": "Name, Telefon, Adresse, Tags, Notizen suchen...",
+    "searchPlaceholder": "Name, E-Mail, Telefon, Adresse, Tags, Notizen suchen... (Strg+K)",
     "clearSearch": "Suche löschen",
     "sortBy": "Sortieren nach",
     "sortAsc": "Aufsteigend sortieren",
@@ -69,6 +71,7 @@
     "noFolder": "Kein Ordner (oberste Ebene)",
     "sections": {
       "person": "Person",
+      "emails": "E-Mail-Adressen",
       "phones": "Telefonnummern",
       "address": "Adresse",
       "organization": "Ordner & Tags",
@@ -82,6 +85,8 @@
       "middle_name": "Zweitname",
       "last_name": "Nachname",
       "birthday": "Geburtstag",
+      "email_private": "E-Mail Privat",
+      "email_work": "E-Mail Geschäftlich",
       "phone_mobile": "Telefon Mobil",
       "phone_home": "Telefon Privat",
       "phone_work": "Telefon Geschäftlich",
@@ -97,6 +102,8 @@
       "middle_name": "Optional",
       "last_name": "z. B. Lovelace",
       "birthday": "JJJJ-MM-TT",
+      "email_private": "ada@beispiel.de",
+      "email_work": "ada@firma.de",
       "phone_mobile": "+49 170 1234567",
       "phone_home": "+49 30 123456",
       "phone_work": "+49 30 654321",
@@ -105,6 +112,12 @@
       "postal_code": "10115",
       "city": "Berlin",
       "notes": "Zusätzliche Hinweise, Wegbeschreibung oder persönliche Notizen..."
+    },
+    "photo": {
+      "upload": "Foto hochladen",
+      "change": "Foto ändern",
+      "remove": "Entfernen",
+      "hint": "Wird automatisch quadratisch skaliert (256×256 JPEG, synchronisiert & in vCard/CardDAV eingebettet)."
     },
     "validation": {
       "nameRequired": "Bitte gib mindestens einen Vornamen oder Nachnamen ein."
@@ -127,6 +140,56 @@
     "deleteFolderTitle": "Ordner löschen?",
     "deleteTagTitle": "Tag löschen?",
     "deleteContactTitle": "Kontakt löschen?"
+  },
+  "birthdays": {
+    "title": "Nächste Geburtstage",
+    "next30Days": "Nächste 30 Tage",
+    "allBirthdays": "Alle Geburtstage",
+    "today": "Heute!",
+    "tomorrow": "Morgen",
+    "inDays": "in {days} Tagen",
+    "turnsAge": "Wird {age}",
+    "empty30Days": "Keine Geburtstage in den nächsten 30 Tagen.",
+    "emptyAll": "Noch bei keinem Kontakt ein Geburtstag hinterlegt.",
+    "icsFeedLabel": "Kalender-Feed (.ics)",
+    "copyIcsUrl": ".ics-URL kopieren",
+    "downloadIcs": ".ics herunterladen"
+  },
+  "bulk": {
+    "selectMode": "Kontakte auswählen",
+    "selectedCount": "{count} ausgewählt",
+    "selectAll": "Alle auswählen",
+    "clear": "Aufheben",
+    "moveFolder": "In Ordner verschieben...",
+    "addTag": "Tag hinzufügen...",
+    "exportVcf": ".vcf exportieren",
+    "delete": "Löschen",
+    "confirmDeleteTitle": "Ausgewählte Kontakte löschen?",
+    "confirmDeleteMsg": "Möchtest du wirklich {count} ausgewählte Kontakte löschen?",
+    "doneMoved": "{count} Kontakte verschoben.",
+    "doneTagged": "Tags bei {count} Kontakten aktualisiert.",
+    "doneDeleted": "{count} Kontakte gelöscht."
+  },
+  "duplicates": {
+    "title": "Duplikate erkennen & zusammenführen",
+    "subtitle": "Prüfe Kontakte mit gleichem Namen, gleicher Telefonnummer oder gleicher E-Mail und führe sie sauber zusammen.",
+    "noDuplicates": "Keine doppelten Kontakte gefunden.",
+    "groupsCount": "{count} Duplikat-Gruppen",
+    "groupsCountOne": "1 Duplikat-Gruppe",
+    "primaryLabel": "Hauptkontakt",
+    "reasons": {
+      "name": "Gleicher Name",
+      "phone": "Gleiche Nummer",
+      "email": "Gleiche E-Mail"
+    },
+    "mergedPreview": "Zusammengeführter Kontakt",
+    "mergeButton": "Kontakte zusammenführen",
+    "merging": "Führe zusammen...",
+    "mergedToast": "{count} Kontakte zusammengeführt."
+  },
+  "mobile": {
+    "backToList": "Kontakte",
+    "openMenu": "Menü öffnen"
   },
   "syncToast": {
     "success": "Sync abgeschlossen ({pulled} geladen, {pushed} gesendet).",
@@ -207,7 +270,12 @@
       "exportCsvCardium": "Cardium-CSV exportieren",
       "exportCsvGoogle": "Google-Kontakte-CSV exportieren",
       "importCsv": "CSV-Datei importieren",
-      "importResult": "Import abgeschlossen: {imported} neu, {updated} aktualisiert, {tagsCreated} neue Tags ({skipped} übersprungen)."
+      "importResult": "Import abgeschlossen: {imported} neu, {updated} aktualisiert, {tagsCreated} neue Tags ({skipped} übersprungen).",
+      "birthdaysIcsTitle": "Geburtstags-Kalender-Feed (.ics)",
+      "birthdaysIcsDesc": "Abonniere diese schreibgeschützte iCalendar-URL in Apple Kalender, Google Kalender, Thunderbird oder Nextcloud für jährliche Geburtstagserinnerungen.",
+      "duplicatesTitle": "Duplikate erkennen & zusammenführen",
+      "duplicatesDesc": "Erkennt nach Importen Kontakte mit gleichem Namen, gleicher Telefonnummer oder gleicher E-Mail und führt sie zusammen.",
+      "openDuplicates": "Duplikate prüfen & zusammenführen"
     },
     "backup": {
       "sectionTitle": "Backup & Restore",

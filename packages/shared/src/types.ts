@@ -161,6 +161,8 @@ export interface Contact {
   last_name: string;
   middle_name: string;
   birthday: string;
+  email_private: string;
+  email_work: string;
   phone_home: string;
   phone_work: string;
   phone_mobile: string;
@@ -169,6 +171,7 @@ export interface Contact {
   postal_code: string;
   city: string;
   notes: string;
+  photo: string;
   tags: Tag[];
   created_at: string;
   updated_at: string;
@@ -180,6 +183,8 @@ export interface ContactInput {
   last_name: string;
   middle_name?: string;
   birthday?: string;
+  email_private?: string;
+  email_work?: string;
   phone_home?: string;
   phone_work?: string;
   phone_mobile?: string;
@@ -188,6 +193,7 @@ export interface ContactInput {
   postal_code?: string;
   city?: string;
   notes?: string;
+  photo?: string;
   tag_uuids?: string[];
   /** undefined = keep current folder, null = root (no folder) */
   folder_uuid?: string | null;
@@ -198,6 +204,8 @@ export const AUDITED_CONTACT_FIELDS = [
   'last_name',
   'middle_name',
   'birthday',
+  'email_private',
+  'email_work',
   'phone_home',
   'phone_work',
   'phone_mobile',
@@ -249,6 +257,28 @@ export interface AppSettings {
   last_sync_error: string | null;
 }
 
+// ---------- Bulk Actions & Duplicate Merge ----------
+
+export type BulkContactAction =
+  | { action: 'move_folder'; contact_uuids: string[]; folder_uuid: string | null }
+  | { action: 'add_tag'; contact_uuids: string[]; tag_uuid: string }
+  | { action: 'remove_tag'; contact_uuids: string[]; tag_uuid: string }
+  | { action: 'delete'; contact_uuids: string[] };
+
+export type DuplicateMatchReason = 'name' | 'phone' | 'email';
+
+export interface DuplicateGroup {
+  id: string;
+  reasons: DuplicateMatchReason[];
+  contacts: Contact[];
+}
+
+export interface MergeContactsRequest {
+  primary_uuid: string;
+  duplicate_uuids: string[];
+  merged_input: ContactInput;
+}
+
 // ---------- Sync ----------
 
 export interface SyncContactRecord {
@@ -258,6 +288,8 @@ export interface SyncContactRecord {
   last_name: string;
   middle_name: string;
   birthday: string;
+  email_private?: string;
+  email_work?: string;
   phone_home: string;
   phone_work: string;
   phone_mobile: string;
@@ -266,6 +298,7 @@ export interface SyncContactRecord {
   postal_code: string;
   city: string;
   notes: string;
+  photo?: string;
   tag_uuids: string[];
   created_at: string;
   updated_at: string;

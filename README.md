@@ -11,8 +11,11 @@
 
 ## Features
 
-- **Three-Column Layout:** Collapsible tree sidebar with 2-level folders and color-coded tags on the left, searchable and sortable contact list in the middle, and full contact details on the right.
-- **Folders & Tags:** Organize contacts into folders and subfolders (up to 2 levels deep, expanded on startup) with drag-and-drop moving, inline renaming, confirmation dialogs on delete, and customizable color tags (`Private` and `Work` included by default).
+- **Three-Column & Mobile Responsive Layout:** Collapsible tree sidebar with 2-level folders and color-coded tags on the left, searchable and sortable contact list in the middle, and full contact details on the right — automatically switching to a mobile drawer + list/detail view on smartphones.
+- **Rich Contact Details & Avatars:** Store private & work email addresses, phone numbers, addresses, birthdays, notes, and optional contact avatars (auto-cropped & scaled to 256×256 JPEG, synced across instances, and embedded as `PHOTO` in vCard/CardDAV).
+- **Upcoming Birthdays & `.ics` Calendar Feed:** Dedicated Upcoming Birthdays view (next 30 days or all birthdays with turning age) plus a read-only `/api/birthdays.ics` calendar feed you can subscribe to in Apple Calendar, Google Calendar, Thunderbird, or Nextcloud.
+- **Folders, Tags, Bulk Actions & Duplicate Merge:** Organize contacts into folders and subfolders with drag-and-drop (single or multi-select), select multiple contacts with checkboxes or `Shift+Click` for bulk move/tag/vCard export/delete, and detect & merge duplicate contacts by name, phone number, or email.
+- **Keyboard Shortcuts:** `Ctrl+K` / `Ctrl+F` to search, `Ctrl+N` for a new contact, `E` to edit, `Ctrl+Enter` to save, and `↑` / `↓` to navigate the contact list.
 - **Change History:** Automatic field-level audit log tracking updates to existing phone numbers, addresses, tags, and notes (initial entries into empty fields are skipped).
 - **Themes & View Zoom:** Includes 6 themes (*Standard Dark*, *Standard Light*, *Monokai*, *Nord*, *Midnight*, *Solarized Light*) and adjustable view zoom (`80%`–`175%`, defaulting to `100%`), saved automatically.
 - **Live Bidirectional Sync & CardDAV:** Automatically synchronizes Desktop and Docker instances on startup and live in real time via `Settings -> Sync` using the remote server address (e.g. `192.168.2.10:4180`), optional HTTP/HTTPS proxy, and configurable connection timeout, plus built-in `/carddav/addressbook/` support for mobile clients.

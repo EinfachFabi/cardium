@@ -78,6 +78,8 @@ const CARDIUM_HEADERS = [
   'middle_name',
   'last_name',
   'birthday',
+  'email_private',
+  'email_work',
   'phone_home',
   'phone_work',
   'phone_mobile',
@@ -96,6 +98,10 @@ const GOOGLE_HEADERS = [
   'Birthday',
   'Notes',
   'Labels',
+  'E-mail 1 - Label',
+  'E-mail 1 - Value',
+  'E-mail 2 - Label',
+  'E-mail 2 - Value',
   'Phone 1 - Label',
   'Phone 1 - Value',
   'Phone 2 - Label',
@@ -121,6 +127,10 @@ export function serializeContactsToCsv(contacts: Contact[], format: CsvFormat = 
         c.birthday,
         c.notes,
         labels,
+        c.email_private ? 'Home' : '',
+        c.email_private,
+        c.email_work ? 'Work' : '',
+        c.email_work,
         c.phone_mobile ? 'Mobile' : '',
         c.phone_mobile,
         c.phone_home ? 'Home' : '',
@@ -145,6 +155,8 @@ export function serializeContactsToCsv(contacts: Contact[], format: CsvFormat = 
       c.middle_name,
       c.last_name,
       c.birthday,
+      c.email_private,
+      c.email_work,
       c.phone_home,
       c.phone_work,
       c.phone_mobile,
@@ -209,6 +221,25 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
         : '';
       const notes = getCell(row, 'Notes');
 
+      let emailPrivate = '';
+      let emailWork = '';
+      for (let e = 1; e <= 3; e++) {
+        const label = getCell(row, `E-mail ${e} - Label`, `E-mail ${e} - Type`).toLowerCase();
+        const rawVal = getCell(row, `E-mail ${e} - Value`);
+        if (!rawVal) continue;
+        const val = rawVal.split(':::')[0].trim();
+        if (label.includes('work')) {
+          if (!emailWork) emailWork = val;
+          else if (!emailPrivate) emailPrivate = val;
+        } else if (label.includes('home') || label.includes('private')) {
+          if (!emailPrivate) emailPrivate = val;
+          else if (!emailWork) emailWork = val;
+        } else {
+          if (!emailPrivate) emailPrivate = val;
+          else if (!emailWork) emailWork = val;
+        }
+      }
+
       let phoneHome = '';
       let phoneWork = '';
       let phoneMobile = '';
@@ -250,6 +281,8 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
           middle_name: middleName,
           last_name: lastName,
           birthday,
+          email_private: emailPrivate,
+          email_work: emailWork,
           phone_home: phoneHome,
           phone_work: phoneWork,
           phone_mobile: phoneMobile,
@@ -277,6 +310,22 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
         ? birthdayRaw
         : '';
 
+      const emailPrivate = getCell(
+        row,
+        'email_private',
+        'email',
+        'e-mail',
+        'private email',
+        'home email',
+        'e-mail privat',
+      );
+      const emailWork = getCell(
+        row,
+        'email_work',
+        'work email',
+        'business email',
+        'e-mail geschäftlich',
+      );
       const phoneHome = getCell(row, 'phone_home', 'home phone', 'phone', 'telefon');
       const phoneWork = getCell(row, 'phone_work', 'work phone', 'business phone');
       const phoneMobile = getCell(row, 'phone_mobile', 'mobile phone', 'mobile', 'mobil');
@@ -307,6 +356,8 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
           middle_name: middleName,
           last_name: lastName,
           birthday,
+          email_private: emailPrivate,
+          email_work: emailWork,
           phone_home: phoneHome,
           phone_work: phoneWork,
           phone_mobile: phoneMobile,

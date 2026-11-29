@@ -1,9 +1,18 @@
-import type { Contact, ContactInput } from '@cardium/shared';
+import { MAX_PHOTO_DATA_URL_LENGTH, type Contact, type ContactInput } from '@cardium/shared';
 
 export interface ParsedVCardContact {
   uuid?: string;
   input: ContactInput;
   tagNames: string[];
+}
+
+function foldVCardLine(line: string, maxLen = 74): string {
+  if (line.length <= maxLen) return line;
+  const chunks: string[] = [line.slice(0, maxLen)];
+  for (let i = maxLen; i < line.length; i += maxLen - 1) {
+    chunks.push(' ' + line.slice(i, i + maxLen - 1));
+  }
+  return chunks.join('\r\n');
 }
 
 function escapeVCardValue(val: string): string {
@@ -140,6 +149,21 @@ export function serializeContactToVCard(contact: Contact, version: '3.0' | '4.0'
     lines.push(`BDAY:${contact.birthday}`);
   }
 
+  if (contact.email_private) {
+    lines.push(
+      version === '4.0'
+        ? `EMAIL;TYPE=home:${escapeVCardValue(contact.email_private)}`
+        : `EMAIL;TYPE=INTERNET,HOME:${escapeVCardValue(contact.email_private)}`,
+    );
+  }
+  if (contact.email_work) {
+    lines.push(
+      version === '4.0'
+        ? `EMAIL;TYPE=work:${escapeVCardValue(contact.email_work)}`
+        : `EMAIL;TYPE=INTERNET,WORK:${escapeVCardValue(contact.email_work)}`,
+    );
+  }
+
   if (contact.phone_mobile) {
     lines.push(
       version === '4.0'
@@ -179,6 +203,19 @@ export function serializeContactToVCard(contact: Contact, version: '3.0' | '4.0'
 
   if (contact.notes) {
     lines.push(`NOTE:${escapeVCardValue(contact.notes)}`);
+  }
+
+  if (contact.photo) {
+    const match = contact.photo.match(/^data:image\/(webp|jpeg|jpg|png|gif);base64,([A-Za-z0-9+/=]+)$/i);
+    if (match) {
+      const subtype = match[1].toLowerCase() === 'jpg' ? 'jpeg' : match[1].toLowerCase();
+      const b64 = match[2];
+      const photoLine =
+        version === '4.0'
+          ? `PHOTO:data:image/${subtype};base64,${b64}`
+          : `PHOTO;ENCODING=b;TYPE=${subtype.toUpperCase()}:${b64}`;
+      lines.push(foldVCardLine(photoLine));
+    }
   }
 
   const rev = contact.updated_at.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -234,6 +271,8 @@ function parseSingleVCard(cardLines: string[]): ParsedVCardContact | null {
   let middleName = '';
   let fnFallback = '';
   let birthday = '';
+  let emailPrivate = '';
+  let emailWork = '';
   let phoneHome = '';
   let phoneWork = '';
   let phoneMobile = '';
@@ -244,6 +283,7 @@ function parseSingleVCard(cardLines: string[]): ParsedVCardContact | null {
   let postalCode = '';
   let city = '';
   let notes = '';
+  let photo = '';
   const tagNames: string[] = [];
 
   for (const line of cardLines) {
@@ -286,6 +326,43 @@ function parseSingleVCard(cardLines: string[]): ParsedVCardContact | null {
       }
       case 'BDAY': {
         birthday = normalizeBirthday(unescapeVCardValue(rawValue));
+        break;
+      }
+      case 'EMAIL': {
+        const email = unescapeVCardValue(rawValue).trim().replace(/^mailto:/i, '').trim();
+        if (!email) break;
+        if (paramsUpper.includes('WORK')) {
+          if (!emailWork) emailWork = email;
+          else if (!emailPrivate) emailPrivate = email;
+        } else if (paramsUpper.includes('HOME')) {
+          if (!emailPrivate) emailPrivate = email;
+          else if (!emailWork) emailWork = email;
+        } else {
+          if (!emailPrivate) emailPrivate = email;
+          else if (!emailWork) emailWork = email;
+        }
+        break;
+      }
+      case 'PHOTO': {
+        const cleaned = rawValue.trim();
+        if (!cleaned || /^https?:\/\//i.test(cleaned)) break;
+        const dataUriMatch = cleaned.match(/^data:image\/(webp|jpeg|jpg|png|gif);base64,([A-Za-z0-9+/=\s]+)$/i);
+        if (dataUriMatch) {
+          const subtype = dataUriMatch[1].toLowerCase() === 'jpg' ? 'jpeg' : dataUriMatch[1].toLowerCase();
+          const b64 = dataUriMatch[2].replace(/\s+/g, '');
+          const candidate = `data:image/${subtype};base64,${b64}`;
+          if (candidate.length <= MAX_PHOTO_DATA_URL_LENGTH) photo = candidate;
+        } else {
+          const b64 = cleaned.replace(/\s+/g, '');
+          if (b64.length > 0 && /^[A-Za-z0-9+/=]+$/.test(b64)) {
+            let subtype = 'jpeg';
+            if (paramsUpper.includes('PNG')) subtype = 'png';
+            else if (paramsUpper.includes('WEBP')) subtype = 'webp';
+            else if (paramsUpper.includes('GIF')) subtype = 'gif';
+            const candidate = `data:image/${subtype};base64,${b64}`;
+            if (candidate.length <= MAX_PHOTO_DATA_URL_LENGTH) photo = candidate;
+          }
+        }
         break;
       }
       case 'TEL': {
@@ -376,6 +453,8 @@ function parseSingleVCard(cardLines: string[]): ParsedVCardContact | null {
       last_name: lastName,
       middle_name: middleName,
       birthday,
+      email_private: emailPrivate,
+      email_work: emailWork,
       phone_home: phoneHome,
       phone_work: phoneWork,
       phone_mobile: phoneMobile,
@@ -384,6 +463,7 @@ function parseSingleVCard(cardLines: string[]): ParsedVCardContact | null {
       postal_code: postalCode,
       city,
       notes,
+      photo,
     },
   };
 }

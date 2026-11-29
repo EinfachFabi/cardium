@@ -25,23 +25,26 @@ CREATE TABLE IF NOT EXISTS folders (
 );
 
 CREATE TABLE IF NOT EXISTS contacts (
-  uuid         TEXT PRIMARY KEY,
-  folder_uuid  TEXT,
-  first_name   TEXT NOT NULL DEFAULT '',
-  last_name    TEXT NOT NULL DEFAULT '',
-  middle_name  TEXT NOT NULL DEFAULT '',
-  birthday     TEXT NOT NULL DEFAULT '',
-  phone_home   TEXT NOT NULL DEFAULT '',
-  phone_work   TEXT NOT NULL DEFAULT '',
-  phone_mobile TEXT NOT NULL DEFAULT '',
-  street       TEXT NOT NULL DEFAULT '',
-  house_number TEXT NOT NULL DEFAULT '',
-  postal_code  TEXT NOT NULL DEFAULT '',
-  city         TEXT NOT NULL DEFAULT '',
-  notes        TEXT NOT NULL DEFAULT '',
-  created_at   TEXT NOT NULL,
-  updated_at   TEXT NOT NULL,
-  deleted_at   TEXT
+  uuid          TEXT PRIMARY KEY,
+  folder_uuid   TEXT,
+  first_name    TEXT NOT NULL DEFAULT '',
+  last_name     TEXT NOT NULL DEFAULT '',
+  middle_name   TEXT NOT NULL DEFAULT '',
+  birthday      TEXT NOT NULL DEFAULT '',
+  email_private TEXT NOT NULL DEFAULT '',
+  email_work    TEXT NOT NULL DEFAULT '',
+  phone_home    TEXT NOT NULL DEFAULT '',
+  phone_work    TEXT NOT NULL DEFAULT '',
+  phone_mobile  TEXT NOT NULL DEFAULT '',
+  street        TEXT NOT NULL DEFAULT '',
+  house_number  TEXT NOT NULL DEFAULT '',
+  postal_code   TEXT NOT NULL DEFAULT '',
+  city          TEXT NOT NULL DEFAULT '',
+  notes         TEXT NOT NULL DEFAULT '',
+  photo         TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  deleted_at    TEXT
 );
 
 CREATE TABLE IF NOT EXISTS contact_tags (
@@ -127,6 +130,11 @@ function migrate(db: DatabaseSync): void {
   const contactColumns = db.prepare('PRAGMA table_info(contacts)').all() as { name?: string }[];
   if (!contactColumns.some((col) => col.name === 'folder_uuid')) {
     db.exec('ALTER TABLE contacts ADD COLUMN folder_uuid TEXT;');
+  }
+  for (const col of ['email_private', 'email_work', 'photo'] as const) {
+    if (!contactColumns.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE contacts ADD COLUMN ${col} TEXT NOT NULL DEFAULT '';`);
+    }
   }
 
   db.exec(`

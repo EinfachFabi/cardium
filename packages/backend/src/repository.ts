@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   type AppSettings,
+  type BulkContactAction,
   type Contact,
   type ContactAuditEntry,
   type ContactInput,
@@ -25,6 +26,7 @@ import {
   type SyncPushResponse,
   type Tag,
   type TagInput,
+  validateContactInput,
 } from '@cardium/shared';
 
 interface ContactRow {
@@ -34,6 +36,8 @@ interface ContactRow {
   last_name: string;
   middle_name: string;
   birthday: string;
+  email_private: string;
+  email_work: string;
   phone_home: string;
   phone_work: string;
   phone_mobile: string;
@@ -42,6 +46,7 @@ interface ContactRow {
   postal_code: string;
   city: string;
   notes: string;
+  photo: string;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -72,6 +77,8 @@ const SCALAR_CONTACT_FIELDS = [
   'last_name',
   'middle_name',
   'birthday',
+  'email_private',
+  'email_work',
   'phone_home',
   'phone_work',
   'phone_mobile',
@@ -134,13 +141,18 @@ function monotonicNow(previous?: string | null): string {
 
 export class CardiumRepository {
   private readonly db: DatabaseSync;
+  private txDepth = 0;
 
   constructor(db: DatabaseSync) {
     this.db = db;
   }
 
   private runInTransaction<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      return fn();
+    }
     this.db.exec('BEGIN IMMEDIATE');
+    this.txDepth++;
     try {
       const result = fn();
       this.db.exec('COMMIT');
@@ -148,6 +160,8 @@ export class CardiumRepository {
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
+    } finally {
+      this.txDepth--;
     }
   }
 
@@ -451,6 +465,9 @@ export class CardiumRepository {
     const tagsMap = this.getTagsForContacts(rows.map((r) => r.uuid));
     return rows.map(({ sync_rev: _rev, ...row }: ContactRow & { sync_rev?: number }) => ({
       ...row,
+      email_private: row.email_private ?? '',
+      email_work: row.email_work ?? '',
+      photo: row.photo ?? '',
       folder_uuid: row.folder_uuid ?? null,
       deleted_at: row.deleted_at ?? null,
       tags: tagsMap.get(row.uuid) ?? [],
@@ -497,6 +514,8 @@ export class CardiumRepository {
           c.middle_name LIKE ? COLLATE NOCASE OR
           c.last_name LIKE ? COLLATE NOCASE OR
           (c.first_name || ' ' || c.last_name) LIKE ? COLLATE NOCASE OR
+          c.email_private LIKE ? COLLATE NOCASE OR
+          c.email_work LIKE ? COLLATE NOCASE OR
           c.phone_home LIKE ? COLLATE NOCASE OR
           c.phone_work LIKE ? COLLATE NOCASE OR
           c.phone_mobile LIKE ? COLLATE NOCASE OR
@@ -511,7 +530,7 @@ export class CardiumRepository {
             WHERE ct2.contact_uuid = c.uuid AND t2.deleted_at IS NULL AND t2.name LIKE ? COLLATE NOCASE
           )
         )`);
-        for (let i = 0; i < 13; i++) params.push(pattern);
+        for (let i = 0; i < 15; i++) params.push(pattern);
       }
     }
 
@@ -563,10 +582,11 @@ export class CardiumRepository {
         .prepare(
           `INSERT INTO contacts (
             uuid, folder_uuid, first_name, last_name, middle_name, birthday,
+            email_private, email_work,
             phone_home, phone_work, phone_mobile,
-            street, house_number, postal_code, city, notes,
+            street, house_number, postal_code, city, notes, photo,
             created_at, updated_at, deleted_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         )
         .run(
           uuid,
@@ -575,6 +595,8 @@ export class CardiumRepository {
           input.last_name,
           input.middle_name ?? '',
           input.birthday ?? '',
+          input.email_private ?? '',
+          input.email_work ?? '',
           input.phone_home ?? '',
           input.phone_work ?? '',
           input.phone_mobile ?? '',
@@ -583,6 +605,7 @@ export class CardiumRepository {
           input.postal_code ?? '',
           input.city ?? '',
           input.notes ?? '',
+          input.photo ?? '',
           now,
           now,
         );
@@ -664,12 +687,18 @@ export class CardiumRepository {
         hasAnyChange = true;
       }
 
+      const nextPhoto = input.photo !== undefined ? input.photo : existing.photo;
+      if (nextPhoto !== existing.photo) {
+        hasAnyChange = true;
+      }
+
       this.db
         .prepare(
           `UPDATE contacts SET
             folder_uuid = ?, first_name = ?, last_name = ?, middle_name = ?, birthday = ?,
+            email_private = ?, email_work = ?,
             phone_home = ?, phone_work = ?, phone_mobile = ?,
-            street = ?, house_number = ?, postal_code = ?, city = ?, notes = ?,
+            street = ?, house_number = ?, postal_code = ?, city = ?, notes = ?, photo = ?,
             updated_at = ?
           WHERE uuid = ?`,
         )
@@ -679,6 +708,8 @@ export class CardiumRepository {
           input.last_name,
           input.middle_name ?? '',
           input.birthday ?? '',
+          input.email_private ?? '',
+          input.email_work ?? '',
           input.phone_home ?? '',
           input.phone_work ?? '',
           input.phone_mobile ?? '',
@@ -687,6 +718,7 @@ export class CardiumRepository {
           input.postal_code ?? '',
           input.city ?? '',
           input.notes ?? '',
+          nextPhoto,
           hasAnyChange ? now : existing.updated_at,
           uuid,
         );
@@ -710,7 +742,9 @@ export class CardiumRepository {
             .prepare(`UPDATE contacts SET deleted_at = NULL, updated_at = ? WHERE uuid = ?`)
             .run(monotonicNow(existingRow.updated_at), uuid);
         }
-        return { contact: this.updateContact(uuid, rawInput)!, action: 'updated' };
+        const mergedInput: ContactInput =
+          rawInput.photo === undefined ? { ...rawInput, photo: existingRow.photo ?? '' } : rawInput;
+        return { contact: this.updateContact(uuid, mergedInput)!, action: 'updated' };
       }
     }
 
@@ -723,6 +757,120 @@ export class CardiumRepository {
     const now = monotonicNow(existing.updated_at);
     this.db.prepare(`UPDATE contacts SET deleted_at = ?, updated_at = ? WHERE uuid = ?`).run(now, now, uuid);
     return true;
+  }
+
+  /** Performs a bulk folder move, tag add/remove, or soft-delete inside a single transaction. */
+  applyBulkContactAction(req: BulkContactAction): { affected: number } {
+    const uuids = Array.from(new Set(req.contact_uuids.filter((id) => typeof id === 'string' && id.trim())));
+    if (uuids.length === 0) return { affected: 0 };
+
+    return this.runInTransaction(() => {
+      let affected = 0;
+
+      if (req.action === 'move_folder') {
+        const target = req.folder_uuid ? this.resolveFolderUuid(req.folder_uuid) : null;
+        if (req.folder_uuid && !target) {
+          throw new Error('Folder not found.');
+        }
+        const stmt = this.db.prepare(`UPDATE contacts SET folder_uuid = ?, updated_at = ? WHERE uuid = ?`);
+        for (const uuid of uuids) {
+          const existing = this.getContact(uuid);
+          if (!existing || existing.folder_uuid === target) continue;
+          stmt.run(target, monotonicNow(existing.updated_at), uuid);
+          affected++;
+        }
+        return { affected };
+      }
+
+      if (req.action === 'add_tag' || req.action === 'remove_tag') {
+        if (req.action === 'add_tag' && !this.getTag(req.tag_uuid)) {
+          throw new Error('Tag not found.');
+        }
+        const insertLink = this.db.prepare(
+          `INSERT OR IGNORE INTO contact_tags (contact_uuid, tag_uuid) VALUES (?, ?)`,
+        );
+        const deleteLink = this.db.prepare(
+          `DELETE FROM contact_tags WHERE contact_uuid = ? AND tag_uuid = ?`,
+        );
+        const insertHistory = this.db.prepare(
+          `INSERT INTO contact_history (uuid, contact_uuid, field_name, old_value, new_value, changed_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+        const touchContact = this.db.prepare(`UPDATE contacts SET updated_at = ? WHERE uuid = ?`);
+
+        for (const uuid of uuids) {
+          const existing = this.getContact(uuid);
+          if (!existing) continue;
+          const oldTagNames = existing.tags
+            .map((t) => t.name)
+            .sort((a, b) => a.localeCompare(b))
+            .join(', ');
+
+          const res =
+            req.action === 'add_tag'
+              ? insertLink.run(uuid, req.tag_uuid)
+              : deleteLink.run(uuid, req.tag_uuid);
+          if (res.changes === 0) continue;
+
+          const now = monotonicNow(existing.updated_at);
+          const updatedTags = this.getTagsForContacts([uuid]).get(uuid) ?? [];
+          const newTagNames = updatedTags
+            .map((t) => t.name)
+            .sort((a, b) => a.localeCompare(b))
+            .join(', ');
+
+          if (oldTagNames !== '' && oldTagNames !== newTagNames) {
+            insertHistory.run(randomUUID(), uuid, 'tags', oldTagNames, newTagNames, now);
+          }
+          touchContact.run(now, uuid);
+          affected++;
+        }
+        return { affected };
+      }
+
+      if (req.action === 'delete') {
+        for (const uuid of uuids) {
+          if (this.deleteContact(uuid)) affected++;
+        }
+        return { affected };
+      }
+
+      return { affected: 0 };
+    });
+  }
+
+  /** Merges duplicate contacts into a single primary contact and soft-deletes the absorbed duplicates. */
+  mergeContacts(primaryUuid: string, duplicateUuids: string[], rawMergedInput: ContactInput): Contact {
+    const normalized = normalizeContactInput(rawMergedInput);
+    const validation = validateContactInput(normalized);
+    if (!validation.valid) {
+      throw new Error(validation.error || 'Invalid contact input.');
+    }
+
+    const uniqueDuplicates = Array.from(
+      new Set(duplicateUuids.filter((id) => typeof id === 'string' && id.trim() && id !== primaryUuid)),
+    );
+    if (uniqueDuplicates.length === 0) {
+      throw new Error('At least one duplicate contact is required to merge.');
+    }
+
+    return this.runInTransaction(() => {
+      const primary = this.getContact(primaryUuid);
+      if (!primary) {
+        throw new Error('Primary contact not found.');
+      }
+
+      const activeDuplicates = uniqueDuplicates.filter((id) => this.getContact(id) !== null);
+      if (activeDuplicates.length === 0) {
+        throw new Error('No active duplicate contacts found to merge.');
+      }
+
+      const updated = this.updateContact(primaryUuid, normalized)!;
+      for (const dupUuid of activeDuplicates) {
+        this.deleteContact(dupUuid);
+      }
+      return updated;
+    });
   }
 
   getContactHistory(contactUuid: string): ContactAuditEntry[] {
@@ -889,6 +1037,9 @@ export class CardiumRepository {
 
     const contacts: SyncContactRecord[] = contactRows.map(({ sync_rev: _rev, ...row }) => ({
       ...row,
+      email_private: row.email_private ?? '',
+      email_work: row.email_work ?? '',
+      photo: row.photo ?? '',
       folder_uuid: row.folder_uuid ?? null,
       deleted_at: row.deleted_at ?? null,
       tag_uuids: tagLinksMap.get(row.uuid) ?? [],
@@ -991,16 +1142,18 @@ export class CardiumRepository {
       const insertContact = this.db.prepare(
         `INSERT INTO contacts (
           uuid, folder_uuid, first_name, last_name, middle_name, birthday,
+          email_private, email_work,
           phone_home, phone_work, phone_mobile,
-          street, house_number, postal_code, city, notes,
+          street, house_number, postal_code, city, notes, photo,
           created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const updateContact = this.db.prepare(
         `UPDATE contacts SET
           folder_uuid = ?, first_name = ?, last_name = ?, middle_name = ?, birthday = ?,
+          email_private = ?, email_work = ?,
           phone_home = ?, phone_work = ?, phone_mobile = ?,
-          street = ?, house_number = ?, postal_code = ?, city = ?, notes = ?,
+          street = ?, house_number = ?, postal_code = ?, city = ?, notes = ?, photo = ?,
           updated_at = ?, deleted_at = ?
         WHERE uuid = ?`,
       );
@@ -1015,6 +1168,8 @@ export class CardiumRepository {
             incoming.last_name ?? '',
             incoming.middle_name ?? '',
             incoming.birthday ?? '',
+            incoming.email_private ?? '',
+            incoming.email_work ?? '',
             incoming.phone_home ?? '',
             incoming.phone_work ?? '',
             incoming.phone_mobile ?? '',
@@ -1023,6 +1178,7 @@ export class CardiumRepository {
             incoming.postal_code ?? '',
             incoming.city ?? '',
             incoming.notes ?? '',
+            incoming.photo ?? '',
             incoming.created_at || serverTime,
             incoming.updated_at || serverTime,
             incoming.deleted_at ?? null,
@@ -1036,6 +1192,8 @@ export class CardiumRepository {
             incoming.last_name ?? '',
             incoming.middle_name ?? '',
             incoming.birthday ?? '',
+            incoming.email_private === undefined ? existing.email_private : incoming.email_private,
+            incoming.email_work === undefined ? existing.email_work : incoming.email_work,
             incoming.phone_home ?? '',
             incoming.phone_work ?? '',
             incoming.phone_mobile ?? '',
@@ -1044,6 +1202,7 @@ export class CardiumRepository {
             incoming.postal_code ?? '',
             incoming.city ?? '',
             incoming.notes ?? '',
+            incoming.photo === undefined ? existing.photo : incoming.photo,
             incoming.updated_at,
             incoming.deleted_at ?? null,
             incoming.uuid,

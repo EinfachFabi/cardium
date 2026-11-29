@@ -1,9 +1,11 @@
 import { type DragEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookUser,
+  Cake,
   Check,
   ChevronDown,
   ChevronRight,
+  CopyCheck,
   Folder as FolderIcon,
   FolderInput,
   FolderOpen,
@@ -28,20 +30,28 @@ interface SidebarProps {
   tags: Tag[];
   selectedFolderUuid: string | null;
   selectedTagUuid: string | null;
+  isBirthdaysSelected: boolean;
   totalContactsCount: number;
+  upcomingBirthdaysCount: number;
+  duplicatesCount: number;
   folderCounts: Map<string, number>;
   tagCounts: Map<string, number>;
   isSettingsOpen: boolean;
   settings: AppSettings | null;
   isSyncing: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
   onSelectAll: () => void;
+  onSelectBirthdays: () => void;
   onSelectFolder: (folderUuid: string) => void;
   onSelectTag: (tagUuid: string) => void;
+  onOpenDuplicates: () => void;
   onCreateFolder: (name: string, parentUuid: string | null) => Promise<void>;
   onRenameFolder: (uuid: string, name: string) => Promise<void>;
   onMoveFolder: (uuid: string, parentUuid: string | null) => Promise<void>;
   onDeleteFolder: (uuid: string) => Promise<void>;
   onMoveContactToFolder: (contactUuid: string, folderUuid: string | null) => Promise<void>;
+  onMoveContactsToFolder?: (contactUuids: string[], folderUuid: string | null) => Promise<void>;
   onOpenSettings: () => void;
   onSyncClick: () => void;
 }
@@ -69,20 +79,28 @@ export function Sidebar({
   tags,
   selectedFolderUuid,
   selectedTagUuid,
+  isBirthdaysSelected,
   totalContactsCount,
+  upcomingBirthdaysCount,
+  duplicatesCount,
   folderCounts,
   tagCounts,
   isSettingsOpen,
   settings,
   isSyncing,
+  mobileOpen = false,
+  onCloseMobile,
   onSelectAll,
+  onSelectBirthdays,
   onSelectFolder,
   onSelectTag,
+  onOpenDuplicates,
   onCreateFolder,
   onRenameFolder,
   onMoveFolder,
   onDeleteFolder,
   onMoveContactToFolder,
+  onMoveContactsToFolder,
   onOpenSettings,
   onSyncClick,
 }: SidebarProps) {
@@ -184,6 +202,22 @@ export function Sidebar({
     e.stopPropagation();
     setDropTarget(null);
 
+    const draggedContactsRaw = e.dataTransfer.getData('application/x-cardium-contacts');
+    if (draggedContactsRaw && onMoveContactsToFolder) {
+      try {
+        const uuids = JSON.parse(draggedContactsRaw) as unknown;
+        if (Array.isArray(uuids) && uuids.length > 0) {
+          await onMoveContactsToFolder(
+            uuids.filter((u): u is string => typeof u === 'string'),
+            targetFolderUuid,
+          );
+          return;
+        }
+      } catch {
+        // fallback to single contact
+      }
+    }
+
     const draggedContact = e.dataTransfer.getData('application/x-cardium-contact');
     if (draggedContact) {
       await onMoveContactToFolder(draggedContact, targetFolderUuid);
@@ -210,7 +244,8 @@ export function Sidebar({
   const handleDragOver = (e: DragEvent, targetKey: string) => {
     if (
       e.dataTransfer.types.includes('application/x-cardium-folder') ||
-      e.dataTransfer.types.includes('application/x-cardium-contact')
+      e.dataTransfer.types.includes('application/x-cardium-contact') ||
+      e.dataTransfer.types.includes('application/x-cardium-contacts')
     ) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
@@ -523,146 +558,180 @@ export function Sidebar({
     />
   );
 
-  if (collapsed) {
-    return (
-      <>
-        <aside
-          className="w-16 shrink-0 flex flex-col items-center justify-between border-r select-none"
-          style={{
-            backgroundColor: 'var(--bg-sidebar)',
-            borderColor: 'var(--border-color)',
-          }}
-        >
-          <div className="flex flex-col items-center w-full">
-            <div
-              className="h-15 w-full flex items-center justify-center border-b"
-              style={{ borderColor: 'var(--border-color)' }}
-            >
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
-                style={{ backgroundColor: 'var(--accent)' }}
-                title={`${t('app.title')} ${t('app.subtitle')} · v${APP_VERSION}`}
-              >
-                <BookUser className="w-5 h-5" />
-              </div>
-            </div>
+  const isAllContactsActive = !isBirthdaysSelected && selectedFolderUuid === null && selectedTagUuid === null;
 
-            <div className="flex flex-col items-center gap-2 py-3 w-full px-2.5">
-              <button
-                type="button"
-                onClick={onSelectAll}
-                aria-label={t('sidebar.allContacts')}
-                className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-                style={{
-                  backgroundColor:
-                    selectedFolderUuid === null && selectedTagUuid === null ? 'var(--accent-soft)' : undefined,
-                  color:
-                    selectedFolderUuid === null && selectedTagUuid === null
-                      ? 'var(--accent)'
-                      : 'var(--text-secondary)',
-                }}
-              >
-                <Users className="w-5 h-5" />
-                <RailTooltip label={t('sidebar.allContacts')} />
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleCollapsed}
-                aria-label={t('sidebar.folders')}
-                className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-                style={{
-                  backgroundColor: selectedFolderUuid !== null ? 'var(--accent-soft)' : undefined,
-                  color: selectedFolderUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
-                }}
-              >
-                <FolderIcon className="w-5 h-5" />
-                <RailTooltip label={t('sidebar.folders')} />
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleCollapsed}
-                aria-label={t('sidebar.tags')}
-                className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-                style={{
-                  backgroundColor: selectedTagUuid !== null ? 'var(--accent-soft)' : undefined,
-                  color: selectedTagUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
-                }}
-              >
-                <TagIcon className="w-5 h-5" />
-                <RailTooltip label={t('sidebar.tags')} />
-              </button>
-            </div>
-          </div>
-
-          <div
-            className="w-full border-t p-2.5 flex flex-col items-center gap-2"
-            style={{ borderColor: 'var(--border-color)' }}
-          >
-            <button
-              type="button"
-              onClick={onSyncClick}
-              disabled={isSyncing}
-              aria-label={t('sidebar.syncNow')}
-              className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
-              {syncDotColor && (
-                <span
-                  className="absolute right-2 top-2 w-2 h-2 rounded-full"
-                  style={{ backgroundColor: syncDotColor }}
-                />
-              )}
-              <RailTooltip label={t('sidebar.syncNow')} />
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label={t('sidebar.settings')}
-              className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-              style={{
-                backgroundColor: isSettingsOpen ? 'var(--accent-soft)' : undefined,
-                color: isSettingsOpen ? 'var(--accent)' : 'var(--text-secondary)',
-              }}
-            >
-              <Settings className="w-5 h-5" />
-              <RailTooltip label={t('sidebar.settings')} />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              aria-label={t('sidebar.expand')}
-              className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <PanelLeftOpen className="w-5 h-5" />
-              <RailTooltip label={t('sidebar.expand')} />
-            </button>
-          </div>
-        </aside>
-        {confirmDialog}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <aside
-        className="w-76 shrink-0 flex flex-col border-r select-none overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-sidebar)',
-          borderColor: 'var(--border-color)',
-        }}
-      >
-        {/* Brand Header */}
+  const desktopCollapsedRail = (
+    <aside
+      className="hidden md:flex w-16 shrink-0 flex-col items-center justify-between border-r select-none"
+      style={{
+        backgroundColor: 'var(--bg-sidebar)',
+        borderColor: 'var(--border-color)',
+      }}
+    >
+      <div className="flex flex-col items-center w-full">
         <div
-          className="h-15 px-4 flex items-center gap-3 border-b shrink-0"
+          className="h-15 w-full flex items-center justify-center border-b"
           style={{ borderColor: 'var(--border-color)' }}
         >
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
+            style={{ backgroundColor: 'var(--accent)' }}
+            title={`${t('app.title')} ${t('app.subtitle')} · v${APP_VERSION}`}
+          >
+            <BookUser className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center gap-2 py-3 w-full px-2.5">
+          <button
+            type="button"
+            onClick={onSelectAll}
+            aria-label={t('sidebar.allContacts')}
+            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: isAllContactsActive ? 'var(--accent-soft)' : undefined,
+              color: isAllContactsActive ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            <Users className="w-5 h-5" />
+            <RailTooltip label={t('sidebar.allContacts')} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onSelectBirthdays}
+            aria-label={t('sidebar.birthdays')}
+            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: isBirthdaysSelected ? 'var(--accent-soft)' : undefined,
+              color: isBirthdaysSelected ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            <Cake className="w-5 h-5" />
+            {upcomingBirthdaysCount > 0 && (
+              <span
+                className="absolute right-1.5 top-1.5 w-2 h-2 rounded-full"
+                style={{ backgroundColor: 'var(--accent)' }}
+              />
+            )}
+            <RailTooltip label={t('sidebar.birthdays')} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenDuplicates}
+            aria-label={t('sidebar.duplicates')}
+            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <CopyCheck className="w-5 h-5" />
+            {duplicatesCount > 0 && (
+              <span
+                className="absolute right-1.5 top-1.5 w-2 h-2 rounded-full"
+                style={{ backgroundColor: 'var(--danger)' }}
+              />
+            )}
+            <RailTooltip label={t('sidebar.duplicates')} />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={t('sidebar.folders')}
+            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: selectedFolderUuid !== null ? 'var(--accent-soft)' : undefined,
+              color: selectedFolderUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            <FolderIcon className="w-5 h-5" />
+            <RailTooltip label={t('sidebar.folders')} />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={t('sidebar.tags')}
+            className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: selectedTagUuid !== null ? 'var(--accent-soft)' : undefined,
+              color: selectedTagUuid !== null ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+          >
+            <TagIcon className="w-5 h-5" />
+            <RailTooltip label={t('sidebar.tags')} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="w-full border-t p-2.5 flex flex-col items-center gap-2"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
+        <button
+          type="button"
+          onClick={onSyncClick}
+          disabled={isSyncing}
+          aria-label={t('sidebar.syncNow')}
+          className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
+          {syncDotColor && (
+            <span
+              className="absolute right-2 top-2 w-2 h-2 rounded-full"
+              style={{ backgroundColor: syncDotColor }}
+            />
+          )}
+          <RailTooltip label={t('sidebar.syncNow')} />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label={t('sidebar.settings')}
+          className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+          style={{
+            backgroundColor: isSettingsOpen ? 'var(--accent-soft)' : undefined,
+            color: isSettingsOpen ? 'var(--accent)' : 'var(--text-secondary)',
+          }}
+        >
+          <Settings className="w-5 h-5" />
+          <RailTooltip label={t('sidebar.settings')} />
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-label={t('sidebar.expand')}
+          className="group relative w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <PanelLeftOpen className="w-5 h-5" />
+          <RailTooltip label={t('sidebar.expand')} />
+        </button>
+      </div>
+    </aside>
+  );
+
+  const renderExpandedSidebar = (isMobileDrawer: boolean) => (
+    <aside
+      className={
+        isMobileDrawer
+          ? 'w-76 max-w-[85vw] h-full shrink-0 flex flex-col border-r select-none overflow-hidden shadow-2xl'
+          : 'hidden md:flex w-64 lg:w-76 shrink-0 flex-col border-r select-none overflow-hidden'
+      }
+      style={{
+        backgroundColor: 'var(--bg-sidebar)',
+        borderColor: 'var(--border-color)',
+      }}
+    >
+      {/* Brand Header */}
+      <div
+        className="h-15 px-4 flex items-center justify-between gap-3 border-b shrink-0"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
+        <div className="flex items-center gap-3 min-w-0">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs"
             style={{ backgroundColor: 'var(--accent)' }}
@@ -678,12 +747,28 @@ export function Sidebar({
             </div>
           </div>
         </div>
-
-        {/* Scrollable Navigation: All Contacts -> Folders -> Tags */}
-        <div className="flex-1 overflow-y-auto py-3 px-2.5 space-y-5">
+        {isMobileDrawer && onCloseMobile && (
           <button
             type="button"
-            onClick={onSelectAll}
+            onClick={onCloseMobile}
+            aria-label={t('settings.close')}
+            className="p-1.5 rounded-lg cursor-pointer hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Scrollable Navigation: All Contacts -> Birthdays -> Duplicates -> Folders -> Tags */}
+      <div className="flex-1 overflow-y-auto py-3 px-2.5 space-y-5">
+        <div className="space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              onSelectAll();
+              if (isMobileDrawer) onCloseMobile?.();
+            }}
             onDragOver={(e) => handleDragOver(e, '__root__')}
             onDragLeave={() => {
               if (dropTarget === '__root__') setDropTarget(null);
@@ -694,14 +779,11 @@ export function Sidebar({
               backgroundColor:
                 dropTarget === '__root__'
                   ? 'var(--accent-soft)'
-                  : selectedFolderUuid === null && selectedTagUuid === null
+                  : isAllContactsActive
                     ? 'var(--accent-soft)'
                     : undefined,
               outline: dropTarget === '__root__' ? '1px dashed var(--accent)' : 'none',
-              color:
-                selectedFolderUuid === null && selectedTagUuid === null
-                  ? 'var(--accent)'
-                  : 'var(--text-primary)',
+              color: isAllContactsActive ? 'var(--accent)' : 'var(--text-primary)',
             }}
           >
             <span className="flex items-center gap-2.5 truncate">
@@ -718,6 +800,60 @@ export function Sidebar({
               {totalContactsCount}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onSelectBirthdays();
+              if (isMobileDrawer) onCloseMobile?.();
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-sm font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: isBirthdaysSelected ? 'var(--accent-soft)' : undefined,
+              color: isBirthdaysSelected ? 'var(--accent)' : 'var(--text-primary)',
+            }}
+          >
+            <span className="flex items-center gap-2.5 truncate">
+              <Cake className="w-4.5 h-4.5 shrink-0" />
+              <span className="truncate">{t('sidebar.birthdays')}</span>
+            </span>
+            <span
+              className="text-xs px-2 py-0.5 rounded-md tabular-nums shrink-0"
+              style={{
+                backgroundColor: upcomingBirthdaysCount > 0 ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                color: upcomingBirthdaysCount > 0 ? 'var(--accent)' : 'var(--text-muted)',
+              }}
+            >
+              {upcomingBirthdaysCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onOpenDuplicates();
+              if (isMobileDrawer) onCloseMobile?.();
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-sm font-medium cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <span className="flex items-center gap-2.5 truncate">
+              <CopyCheck className="w-4.5 h-4.5 shrink-0" />
+              <span className="truncate">{t('sidebar.duplicates')}</span>
+            </span>
+            {duplicatesCount > 0 && (
+              <span
+                className="text-xs px-2 py-0.5 rounded-md tabular-nums shrink-0 font-semibold"
+                style={{
+                  backgroundColor: 'var(--danger-soft)',
+                  color: 'var(--danger)',
+                }}
+              >
+                {duplicatesCount}
+              </span>
+            )}
+          </button>
+        </div>
 
           {/* Folders Tree (max 2 levels, always expanded on startup/reload) */}
           <div className="space-y-1.5">
@@ -840,9 +976,9 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Bottom Bar: 3 larger icon-only buttons (Sync, Settings, Collapse) */}
+        {/* Bottom Bar: Sync, Settings, Collapse (Collapse hidden in mobile drawer) */}
         <div
-          className="p-2.5 border-t grid grid-cols-3 gap-2 shrink-0"
+          className={`p-2.5 border-t grid gap-2 shrink-0 ${isMobileDrawer ? 'grid-cols-2' : 'grid-cols-3'}`}
           style={{ borderColor: 'var(--border-color)' }}
         >
           <button
@@ -865,7 +1001,10 @@ export function Sidebar({
 
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={() => {
+              onOpenSettings();
+              if (isMobileDrawer) onCloseMobile?.();
+            }}
             title={t('sidebar.settings')}
             aria-label={t('sidebar.settings')}
             className="h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
@@ -877,18 +1016,36 @@ export function Sidebar({
             <Settings className="w-5 h-5" />
           </button>
 
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            title={t('sidebar.collapse')}
-            aria-label={t('sidebar.collapse')}
-            className="h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <PanelLeftClose className="w-5 h-5" />
-          </button>
+          {!isMobileDrawer && (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title={t('sidebar.collapse')}
+              aria-label={t('sidebar.collapse')}
+              className="h-10 rounded-xl flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <PanelLeftClose className="w-5 h-5" />
+            </button>
+          )}
         </div>
       </aside>
+  );
+
+  return (
+    <>
+      {collapsed ? desktopCollapsedRail : renderExpandedSidebar(false)}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-50 flex md:hidden"
+          style={{ backgroundColor: 'var(--modal-backdrop)' }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onCloseMobile?.();
+          }}
+        >
+          {renderExpandedSidebar(true)}
+        </div>
+      )}
       {confirmDialog}
     </>
   );
