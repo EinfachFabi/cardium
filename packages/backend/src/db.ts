@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DEFAULT_TAG_UUIDS, DEFAULT_THEME, DEFAULT_ZOOM_FACTOR } from '@cardium/shared';
+import { DEFAULT_TAG_UUIDS, DEFAULT_THEME, DEFAULT_ZOOM_FACTOR, normalizeServerUrl } from '@cardium/shared';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tags (
@@ -74,6 +74,55 @@ CREATE INDEX IF NOT EXISTS idx_history_changed_at  ON contact_history (changed_a
 
 const SEED_EPOCH = '2020-01-01T00:00:00.000Z';
 
+/** Tables whose rows are exchanged during instance-to-instance sync. */
+const SYNCED_TABLES = ['folders', 'tags', 'contacts', 'contact_history'] as const;
+
+/**
+ * Adds a monotonically increasing local change counter ("sync revision") to every synced row.
+ *
+ * Every INSERT/UPDATE bumps the global counter in `sync_state` and stamps the row with it (via triggers),
+ * so sync cursors no longer depend on wall-clock timestamps of different machines. This makes the
+ * bidirectional sync immune to clock skew between e.g. a Windows PC and a Docker host.
+ */
+function migrateSyncRevisions(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sync_state (
+      id  INTEGER PRIMARY KEY CHECK (id = 1),
+      rev INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO sync_state (id, rev) VALUES (1, 0);
+  `);
+
+  for (const table of SYNCED_TABLES) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: string }[];
+    if (!columns.some((col) => col.name === 'sync_rev')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN sync_rev INTEGER NOT NULL DEFAULT 0;`);
+      // Existing rows become part of the first revision so they are exchanged on the next sync
+      db.exec(`
+        UPDATE sync_state SET rev = MAX(rev, 1) WHERE id = 1;
+        UPDATE ${table} SET sync_rev = 1;
+      `);
+    }
+
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_${table}_sync_rev ON ${table} (sync_rev);
+
+      CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_rev_insert AFTER INSERT ON ${table}
+      BEGIN
+        UPDATE sync_state SET rev = rev + 1 WHERE id = 1;
+        UPDATE ${table} SET sync_rev = (SELECT rev FROM sync_state WHERE id = 1) WHERE rowid = NEW.rowid;
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_rev_update AFTER UPDATE ON ${table}
+      WHEN NEW.sync_rev = OLD.sync_rev
+      BEGIN
+        UPDATE sync_state SET rev = rev + 1 WHERE id = 1;
+        UPDATE ${table} SET sync_rev = (SELECT rev FROM sync_state WHERE id = 1) WHERE rowid = NEW.rowid;
+      END;
+    `);
+  }
+}
+
 function migrate(db: DatabaseSync): void {
   const contactColumns = db.prepare('PRAGMA table_info(contacts)').all() as { name?: string }[];
   if (!contactColumns.some((col) => col.name === 'folder_uuid')) {
@@ -104,6 +153,8 @@ function migrate(db: DatabaseSync): void {
     );
     db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('zoom_rebased_100_applied', 'true')`).run();
   }
+
+  migrateSyncRevisions(db);
 
   // One-time migration: allow tokenless direct sync unless CARDIUM_SYNC_TOKEN is explicitly configured
   const openSyncApplied = db
@@ -143,6 +194,12 @@ function seedDefaults(db: DatabaseSync): void {
 
   if (envToken) {
     db.prepare(`UPDATE settings SET value = ? WHERE key = 'server_auth_token'`).run(envToken);
+  }
+
+  const envSyncUrl = normalizeServerUrl(process.env.CARDIUM_SYNC_SERVER_URL ?? '');
+  if (envSyncUrl) {
+    db.prepare(`UPDATE settings SET value = ? WHERE key = 'sync_server_url'`).run(envSyncUrl);
+    db.prepare(`UPDATE settings SET value = 'true' WHERE key = 'sync_enabled'`).run();
   }
 }
 

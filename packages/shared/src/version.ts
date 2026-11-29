@@ -1,5 +1,5 @@
 /** Current application version. Keep in sync with the package.json versions when releasing. */
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 
 /** GitHub repository ("owner/name") used for update checks. Can be overridden via CARDIUM_UPDATE_REPO. */
 export const DEFAULT_UPDATE_REPO = 'EinfachFabi/cardium';

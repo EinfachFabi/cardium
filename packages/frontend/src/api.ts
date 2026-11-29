@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  ChangeWaitResponse,
   Contact,
   ContactAuditEntry,
   ContactInput,
@@ -196,6 +197,19 @@ export const api = {
     return requestJson<{ result: SyncRunResult; settings: AppSettings }>('/api/sync/trigger', {
       method: 'POST',
     });
+  },
+
+  /** Long-polls the local backend until data or the sync status changes (live UI updates). */
+  async waitForChanges(
+    since: { rev: number; version: number } | null,
+    signal?: AbortSignal,
+  ): Promise<ChangeWaitResponse> {
+    const params = new URLSearchParams({ timeout_ms: '25000' });
+    if (since) {
+      params.set('since_rev', String(since.rev));
+      params.set('since_version', String(since.version));
+    }
+    return requestJson<ChangeWaitResponse>(`/api/events/wait?${params.toString()}`, { signal });
   },
 
   // System & Updates

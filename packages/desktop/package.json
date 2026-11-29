@@ -1,6 +1,6 @@
 {
   "name": "@cardium/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cardium Address Book Desktop Application",
   "private": true,
   "main": "dist/main.cjs",
@@ -15,8 +15,8 @@
     "dist:all": "electron-builder --linux --win"
   },
   "devDependencies": {
-    "@cardium/backend": "0.1.0",
-    "@cardium/shared": "0.1.0",
+    "@cardium/backend": "0.2.0",
+    "@cardium/shared": "0.2.0",
     "electron": "35.7.5",
     "electron-builder": "^25.1.8"
   },

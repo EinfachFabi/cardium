@@ -168,7 +168,7 @@
     "sync": {
       "sectionTitle": "Sync",
       "clientTitle": "Remote-Instanz Sync",
-      "clientDesc": "Synchronisiere Kontakte, Ordner, Tags und Änderungshistorie mit einer Cardium-Docker-Instanz oder einer anderen Remote-Instanz.",
+      "clientDesc": "Synchronisiert Kontakte, Ordner, Tags und Änderungshistorie beim Start sowie live in Echtzeit (beidseitig) mit einer Cardium-Docker- oder Remote-Instanz.",
       "enableSync": "Automatischen Sync mit Remote-Server aktivieren",
       "serverUrl": "Server-Adresse",
       "serverUrlPlaceholder": "192.168.2.10:4180 oder https://cardium.example.com",

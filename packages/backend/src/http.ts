@@ -8,6 +8,8 @@ export interface RemoteRequestOptions {
   proxyUrl?: string;
   /** Request timeout in milliseconds */
   timeoutMs?: number;
+  /** Optional external abort signal (e.g. to cancel a long-poll when sync settings change). */
+  signal?: AbortSignal;
 }
 
 const proxyAgents = new Map<string, ProxyAgent>();
@@ -43,15 +45,20 @@ function describeNetworkError(err: unknown): string {
  */
 export async function remoteFetch(url: string, options: RemoteRequestOptions = {}) {
   const timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 120_000;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = options.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
   try {
     return await undiciFetch(url, {
       method: options.method ?? 'GET',
       headers: options.headers,
       body: options.body,
       dispatcher: options.proxyUrl?.trim() ? getProxyAgent(options.proxyUrl) : undefined,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
   } catch (err) {
+    if (options.signal?.aborted) {
+      throw new Error('Request was cancelled.');
+    }
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       throw new Error(`Connection timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
     }

@@ -121,6 +121,17 @@ function mapFolderRow(row: FolderRow): Folder {
   };
 }
 
+function monotonicNow(previous?: string | null): string {
+  const now = Date.now();
+  if (previous) {
+    const prevMs = Date.parse(previous);
+    if (Number.isFinite(prevMs) && now <= prevMs) {
+      return new Date(prevMs + 1).toISOString();
+    }
+  }
+  return new Date(now).toISOString();
+}
+
 export class CardiumRepository {
   private readonly db: DatabaseSync;
 
@@ -165,7 +176,7 @@ export class CardiumRepository {
 
     if (existing) {
       if (existing.deleted_at !== null) {
-        const now = new Date().toISOString();
+        const now = monotonicNow(existing.updated_at);
         this.db.prepare(`UPDATE tags SET deleted_at = NULL, updated_at = ? WHERE uuid = ?`).run(now, existing.uuid);
         return { tag: mapTagRow({ ...existing, deleted_at: null, updated_at: now }), created: true };
       }
@@ -186,13 +197,15 @@ export class CardiumRepository {
       .prepare(`SELECT * FROM tags WHERE LOWER(name) = LOWER(?) AND deleted_at IS NOT NULL`)
       .get(input.name) as unknown as TagRow | undefined;
 
-    const now = new Date().toISOString();
     if (existingDeleted) {
+      const now = monotonicNow(existingDeleted.updated_at);
       this.db
         .prepare(`UPDATE tags SET name = ?, color = ?, deleted_at = NULL, updated_at = ? WHERE uuid = ?`)
         .run(input.name, input.color ?? '#5b8def', now, existingDeleted.uuid);
       return this.getTag(existingDeleted.uuid)!;
     }
+
+    const now = new Date().toISOString();
 
     const uuid = randomUUID();
     this.db
@@ -209,7 +222,7 @@ export class CardiumRepository {
     const existing = this.getTag(uuid);
     if (!existing) return null;
     const input = normalizeTagInput(rawInput);
-    const now = new Date().toISOString();
+    const now = monotonicNow(existing.updated_at);
 
     this.db
       .prepare(`UPDATE tags SET name = ?, color = ?, updated_at = ? WHERE uuid = ?`)
@@ -221,7 +234,7 @@ export class CardiumRepository {
   deleteTag(uuid: string): boolean {
     const existing = this.getTag(uuid);
     if (!existing) return false;
-    const now = new Date().toISOString();
+    const now = monotonicNow(existing.updated_at);
 
     this.runInTransaction(() => {
       this.db.prepare(`DELETE FROM contact_tags WHERE tag_uuid = ?`).run(uuid);
@@ -352,7 +365,7 @@ export class CardiumRepository {
 
     this.db
       .prepare(`UPDATE folders SET name = ?, parent_uuid = ?, sort_order = ?, updated_at = ? WHERE uuid = ?`)
-      .run(name, parent, sortOrder, new Date().toISOString(), uuid);
+      .run(name, parent, sortOrder, monotonicNow(existing.updated_at), uuid);
 
     return this.getFolder(uuid);
   }
@@ -361,7 +374,22 @@ export class CardiumRepository {
   deleteFolder(uuid: string): boolean {
     const existing = this.getFolder(uuid);
     if (!existing) return false;
-    const now = new Date().toISOString();
+
+    const maxChildFolder = (
+      this.db
+        .prepare(`SELECT MAX(updated_at) AS max_ts FROM folders WHERE parent_uuid = ? AND deleted_at IS NULL`)
+        .get(uuid) as unknown as { max_ts?: string | null } | undefined
+    )?.max_ts;
+    const maxChildContact = (
+      this.db
+        .prepare(`SELECT MAX(updated_at) AS max_ts FROM contacts WHERE folder_uuid = ? AND deleted_at IS NULL`)
+        .get(uuid) as unknown as { max_ts?: string | null } | undefined
+    )?.max_ts;
+    const candidates = [existing.updated_at, maxChildFolder, maxChildContact].filter(
+      (ts): ts is string => typeof ts === 'string' && ts.length > 0,
+    );
+    const maxPrev = candidates.sort().at(-1);
+    const now = monotonicNow(maxPrev);
 
     this.runInTransaction(() => {
       this.db
@@ -389,7 +417,7 @@ export class CardiumRepository {
 
     this.db
       .prepare(`UPDATE contacts SET folder_uuid = ?, updated_at = ? WHERE uuid = ?`)
-      .run(target, new Date().toISOString(), contactUuid);
+      .run(target, monotonicNow(existing.updated_at), contactUuid);
 
     return this.getContact(contactUuid);
   }
@@ -421,7 +449,7 @@ export class CardiumRepository {
 
   private mapContactRows(rows: ContactRow[]): Contact[] {
     const tagsMap = this.getTagsForContacts(rows.map((r) => r.uuid));
-    return rows.map((row) => ({
+    return rows.map(({ sync_rev: _rev, ...row }: ContactRow & { sync_rev?: number }) => ({
       ...row,
       folder_uuid: row.folder_uuid ?? null,
       deleted_at: row.deleted_at ?? null,
@@ -589,7 +617,7 @@ export class CardiumRepository {
     if (!existing) return null;
 
     const input = normalizeContactInput(rawInput);
-    const now = new Date().toISOString();
+    const now = monotonicNow(existing.updated_at);
 
     this.runInTransaction(() => {
       const insertHistory = this.db.prepare(
@@ -680,7 +708,7 @@ export class CardiumRepository {
         if (existingRow.deleted_at !== null) {
           this.db
             .prepare(`UPDATE contacts SET deleted_at = NULL, updated_at = ? WHERE uuid = ?`)
-            .run(new Date().toISOString(), uuid);
+            .run(monotonicNow(existingRow.updated_at), uuid);
         }
         return { contact: this.updateContact(uuid, rawInput)!, action: 'updated' };
       }
@@ -692,7 +720,7 @@ export class CardiumRepository {
   deleteContact(uuid: string): boolean {
     const existing = this.getContact(uuid);
     if (!existing) return false;
-    const now = new Date().toISOString();
+    const now = monotonicNow(existing.updated_at);
     this.db.prepare(`UPDATE contacts SET deleted_at = ?, updated_at = ? WHERE uuid = ?`).run(now, now, uuid);
     return true;
   }
@@ -781,18 +809,69 @@ export class CardiumRepository {
 
   // ---------- Sync & Backup ----------
 
-  getSyncPullPayload(since?: string): SyncPullResponse {
+  /** Current local change revision (bumped by DB triggers on every insert/update of synced rows). */
+  getSyncRev(): number {
+    const row = this.db.prepare(`SELECT rev FROM sync_state WHERE id = 1`).get() as unknown as
+      | { rev: number }
+      | undefined;
+    return Number(row?.rev) || 0;
+  }
+
+  /**
+   * Returns the sync cursors for the given remote server. Cursors are bound to the server address,
+   * so switching to another server automatically triggers a full (idempotent) resync.
+   */
+  getSyncCursors(serverUrl: string): { pullRev: number | null; pushRev: number } {
+    const get = (key: string) =>
+      (this.db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as unknown as { value?: string } | undefined)
+        ?.value ?? '';
+    if (get('sync_cursor_server') !== serverUrl) {
+      return { pullRev: null, pushRev: 0 };
+    }
+    const pull = get('sync_pull_rev');
+    const push = Number.parseInt(get('sync_push_rev'), 10);
+    return {
+      pullRev: pull === '' ? null : Number.parseInt(pull, 10) || 0,
+      pushRev: Number.isFinite(push) && push > 0 ? push : 0,
+    };
+  }
+
+  setSyncCursors(serverUrl: string, cursors: { pullRev?: number | null; pushRev?: number }): void {
+    const upsert = this.db.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    );
+    this.runInTransaction(() => {
+      const current = this.getSyncCursors(serverUrl);
+      upsert.run('sync_cursor_server', serverUrl);
+      const pullRev = cursors.pullRev === undefined ? current.pullRev : cursors.pullRev;
+      upsert.run('sync_pull_rev', pullRev === null ? '' : String(pullRev));
+      upsert.run('sync_push_rev', String(cursors.pushRev ?? current.pushRev));
+    });
+  }
+
+  /**
+   * Returns all synced records changed since the given cursor.
+   * `sinceRev` (change revision, preferred) takes precedence over the legacy `since` timestamp.
+   */
+  getSyncPullPayload(since?: string, sinceRev?: number): SyncPullResponse {
     const serverTime = new Date().toISOString();
+    const serverRev = this.getSyncRev();
+    const useRev = sinceRev !== undefined && Number.isFinite(sinceRev);
 
     const selectSince = <T>(table: string, column: string): T[] =>
-      (since
-        ? this.db.prepare(`SELECT * FROM ${table} WHERE ${column} > ? ORDER BY ${column} ASC`).all(since)
-        : this.db.prepare(`SELECT * FROM ${table} ORDER BY ${column} ASC`).all()) as unknown as T[];
+      (useRev
+        ? this.db.prepare(`SELECT * FROM ${table} WHERE sync_rev > ? ORDER BY ${column} ASC`).all(sinceRev!)
+        : since
+          ? this.db.prepare(`SELECT * FROM ${table} WHERE ${column} > ? ORDER BY ${column} ASC`).all(since)
+          : this.db.prepare(`SELECT * FROM ${table} ORDER BY ${column} ASC`).all()) as unknown as T[];
 
     const folderRows = selectSince<FolderRow>('folders', 'updated_at');
     const tagRows = selectSince<TagRow>('tags', 'updated_at');
-    const contactRows = selectSince<ContactRow>('contacts', 'updated_at');
-    const history = selectSince<ContactAuditEntry>('contact_history', 'changed_at');
+    const contactRows = selectSince<ContactRow & { sync_rev?: number }>('contacts', 'updated_at');
+    const history = selectSince<ContactAuditEntry & { sync_rev?: number }>('contact_history', 'changed_at').map(
+      ({ sync_rev: _rev, ...entry }) => entry,
+    );
 
     const contactUuids = contactRows.map((c) => c.uuid);
     const tagLinksMap = new Map<string, string[]>();
@@ -808,7 +887,7 @@ export class CardiumRepository {
       }
     }
 
-    const contacts: SyncContactRecord[] = contactRows.map((row) => ({
+    const contacts: SyncContactRecord[] = contactRows.map(({ sync_rev: _rev, ...row }) => ({
       ...row,
       folder_uuid: row.folder_uuid ?? null,
       deleted_at: row.deleted_at ?? null,
@@ -817,6 +896,7 @@ export class CardiumRepository {
 
     return {
       server_time: serverTime,
+      server_rev: serverRev,
       folders: folderRows.map(mapFolderRow),
       tags: tagRows.map(mapTagRow),
       contacts,
@@ -827,6 +907,7 @@ export class CardiumRepository {
   applySyncBatch(payload: SyncPushRequest): SyncPushResponse {
     const serverTime = new Date().toISOString();
     const applied = { folders: 0, tags: 0, contacts: 0, history: 0 };
+    const revBefore = this.getSyncRev();
 
     this.runInTransaction(() => {
       // Folders (Last-Write-Wins)
@@ -875,6 +956,8 @@ export class CardiumRepository {
         `UPDATE tags SET name = ?, color = ?, is_default = ?, updated_at = ?, deleted_at = ? WHERE uuid = ?`,
       );
 
+      const deleteTagLinks = this.db.prepare(`DELETE FROM contact_tags WHERE tag_uuid = ?`);
+
       for (const incomingTag of payload.tags ?? []) {
         const existing = getExistingTag.get(incomingTag.uuid) as unknown as TagRow | undefined;
         if (!existing) {
@@ -887,6 +970,7 @@ export class CardiumRepository {
             incomingTag.updated_at || serverTime,
             incomingTag.deleted_at ?? null,
           );
+          if (incomingTag.deleted_at) deleteTagLinks.run(incomingTag.uuid);
           applied.tags++;
         } else if (incomingTag.updated_at > existing.updated_at) {
           updateTag.run(
@@ -897,6 +981,7 @@ export class CardiumRepository {
             incomingTag.deleted_at ?? null,
             incomingTag.uuid,
           );
+          if (incomingTag.deleted_at) deleteTagLinks.run(incomingTag.uuid);
           applied.tags++;
         }
       }
@@ -989,7 +1074,7 @@ export class CardiumRepository {
       }
     });
 
-    return { server_time: serverTime, applied };
+    return { server_time: serverTime, applied, server_rev_before: revBefore, server_rev: this.getSyncRev() };
   }
 
   exportSqliteBackupBuffer(): Buffer {

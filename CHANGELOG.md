@@ -2,6 +2,35 @@
 
 All notable changes to Cardium Address Book will be documented in this file.
 
+## [0.2.0] - 2026-11-29
+
+Bidirectional live sync across Docker, Windows, and Linux, plus a fix for one-way sync failures caused by clock differences between devices.
+
+### Highlights & Changes
+
+- **Bidirectional Live Sync (Trilium-style):** Local changes (including CardDAV edits from mobile devices) are pushed immediately (debounced) to the configured remote instance, while remote changes are received in real time via long-polling (`/api/sync/wait`). The Web and Desktop UI automatically refreshes live via `/api/events/wait` without manual reloads or interrupting open edits.
+- **Immediate Startup, Reconnect & Wake Sync:** Desktop apps (Windows & Linux) and Docker instances now sync immediately on startup, upon network reconnect, and when waking from sleep or unlocking the screen. Pending local changes are flushed cleanly on app quit and container shutdown (`SIGINT`/`SIGTERM`).
+- **Clock-Skew-Proof Bidirectional Sync:** Replaced wall-clock `last_sync_at` cursors with per-instance SQLite change revisions (`sync_rev`) and monotonic `updated_at` timestamps so contacts, folders, tags, and deletions created or edited on Windows/Linux always sync reliably back to Docker even when system clocks differ.
+- **Docker Sync Env Var:** Added optional `CARDIUM_SYNC_SERVER_URL` environment variable to pre-configure upstream sync on Docker/server deployments.
+- **Version `v0.2.0`:** Updated application version across the sidebar header, `Settings -> Info & Updates`, Docker image, and desktop packages.
+
+### Docker Image
+
+```bash
+docker pull ghcr.io/einfachfabi/cardium:v0.2.0
+# or latest:
+docker pull ghcr.io/einfachfabi/cardium:latest
+```
+
+### Downloads
+
+| Platform | Package | Description |
+| -------- | ------- | ----------- |
+| Windows (x64) | `Cardium-Address-Book-Setup-0.2.0.exe` | Standard installer (Start Menu & Desktop shortcuts + Uninstaller) |
+| Windows (x64) | `Cardium-Address-Book-Portable-0.2.0.exe` | Standalone single-file executable (no installation required) |
+| Linux (x86_64) | `Cardium-Address-Book-0.2.0-linux-x86_64.AppImage` | Universal single-file Linux binary (`chmod +x` and run) |
+| Linux (x86_64) | `Cardium-Address-Book-0.2.0-linux-x64.tar.gz` | Unpacked Linux archive |
+
 ## [0.1.0] - 2026-11-28
 
 Initial public release of Cardium Address Book for Windows, Linux, and Docker.

@@ -25,6 +25,7 @@ import {
 import { registerCardDavRoutes } from './carddav.js';
 import { type CsvFormat, parseContactsFromCsv, serializeContactsToCsv } from './csv.js';
 import { type DatabaseSync, openDatabase } from './db.js';
+import { ChangeHub } from './changeHub.js';
 import { CardiumRepository } from './repository.js';
 import { SyncService } from './syncService.js';
 import { checkForUpdates } from './updateService.js';
@@ -67,6 +68,13 @@ function verifyBearerToken(req: FastifyRequest, reply: FastifyReply, expectedTok
   return true;
 }
 
+/** Parses a non-negative integer revision query parameter (returns null if missing/invalid). */
+function parseRevParam(value: string | undefined): number | null {
+  if (value === undefined || value.trim() === '') return null;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -75,7 +83,8 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
   const db = options.db ?? openDatabase(options.dbPath ?? ':memory:');
   const ownsDb = !options.db;
   const repo = new CardiumRepository(db);
-  const syncService = new SyncService(repo);
+  const changeHub = new ChangeHub(() => repo.getSyncRev());
+  const syncService = new SyncService(repo, { onStateChange: () => changeHub.notify() });
 
   const runtime: RuntimeMode =
     options.runtime ?? (process.env.CARDIUM_RUNTIME === 'docker' ? 'docker' : 'server');
@@ -94,8 +103,37 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
 
   registerCardDavRoutes(app, repo);
 
+  // Push local changes to the configured sync server right away (debounced live sync)
   const triggerBackgroundSync = () => {
-    void syncService.syncIfConfigured();
+    syncService.requestSync();
+  };
+
+  // Wake up live-sync long-polls (remote instances & UI) after every potentially mutating request,
+  // including CardDAV writes from phones.
+  const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT']);
+  app.addHook('onResponse', async (req, reply) => {
+    if (READ_ONLY_METHODS.has(req.method)) return;
+    changeHub.notify();
+    // CardDAV writes (phones) should also be pushed live to the upstream sync server
+    if (req.url.startsWith('/carddav') && reply.statusCode < 400) triggerBackgroundSync();
+  });
+
+  const waitForChanges = async (
+    reply: FastifyReply,
+    sinceRev: number,
+    sinceVersion: number | undefined,
+    rawTimeout: string | undefined,
+  ) => {
+    const requested = Number.parseInt(rawTimeout ?? '', 10);
+    const timeoutMs = Number.isFinite(requested) ? Math.min(Math.max(requested, 0), 55_000) : 25_000;
+    const controller = new AbortController();
+    const onClose = () => controller.abort();
+    reply.raw.once('close', onClose);
+    try {
+      return await changeHub.wait(sinceRev, sinceVersion, timeoutMs, controller.signal);
+    } finally {
+      reply.raw.off('close', onClose);
+    }
   };
 
   app.get('/api/health', async () => ({
@@ -299,7 +337,16 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
 
   app.put('/api/settings', async (req) => {
     const patch = sanitizeSettingsPatch((req.body ?? {}) as Record<string, unknown>);
-    return { settings: repo.updateSettings(patch) };
+    const before = repo.getSettings();
+    const settings = repo.updateSettings(patch);
+    if (
+      before.sync_server_url !== settings.sync_server_url ||
+      before.sync_token !== settings.sync_token ||
+      before.sync_proxy_url !== settings.sync_proxy_url
+    ) {
+      syncService.onSettingsChanged();
+    }
+    return { settings };
   });
 
   app.post('/api/settings/regenerate-server-token', async () => {
@@ -448,20 +495,41 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
     };
   });
 
-  app.get<{ Querystring: { since?: string } }>('/api/sync/pull', async (req, reply) => {
+  app.get<{ Querystring: { since?: string; since_rev?: string } }>('/api/sync/pull', async (req, reply) => {
     if (!verifyBearerToken(req, reply, repo.getSettings().server_auth_token)) return;
-    return repo.getSyncPullPayload(req.query.since?.trim() || undefined);
+    const sinceRev = parseRevParam(req.query.since_rev);
+    return repo.getSyncPullPayload(req.query.since?.trim() || undefined, sinceRev ?? undefined);
   });
+
+  // Live sync: remote Cardium instances long-poll this endpoint and get answered as soon as data changes
+  app.get<{ Querystring: { since_rev?: string; timeout_ms?: string } }>('/api/sync/wait', async (req, reply) => {
+    if (!verifyBearerToken(req, reply, repo.getSettings().server_auth_token)) return;
+    return waitForChanges(reply, parseRevParam(req.query.since_rev) ?? -1, undefined, req.query.timeout_ms);
+  });
+
+  // Live UI updates: the web/desktop frontend long-polls this endpoint to refresh when data or sync state changes
+  app.get<{ Querystring: { since_rev?: string; since_version?: string; timeout_ms?: string } }>(
+    '/api/events/wait',
+    async (req, reply) => {
+      const sinceRev = parseRevParam(req.query.since_rev);
+      const sinceVersion = parseRevParam(req.query.since_version);
+      if (sinceRev === null || sinceVersion === null) return changeHub.snapshot(true);
+      return waitForChanges(reply, sinceRev, sinceVersion, req.query.timeout_ms);
+    },
+  );
 
   app.post('/api/sync/push', async (req, reply) => {
     if (!verifyBearerToken(req, reply, repo.getSettings().server_auth_token)) return;
     const payload = (req.body ?? {}) as Partial<SyncPushRequest>;
-    return repo.applySyncBatch({
+    const result = repo.applySyncBatch({
       folders: Array.isArray(payload.folders) ? payload.folders : [],
       tags: Array.isArray(payload.tags) ? payload.tags : [],
       contacts: Array.isArray(payload.contacts) ? payload.contacts : [],
       history: Array.isArray(payload.history) ? payload.history : [],
     });
+    // Forward received changes if this instance itself syncs with another upstream server
+    if (Object.values(result.applied).some((n) => n > 0)) triggerBackgroundSync();
+    return result;
   });
 
   app.post('/api/sync/test', async (req) => {
@@ -516,6 +584,7 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
     if (closed) return;
     closed = true;
     syncService.stopBackgroundLoop();
+    changeHub.close();
     await app.close();
     if (ownsDb) db.close();
   };

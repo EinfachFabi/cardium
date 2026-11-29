@@ -15,7 +15,7 @@
 - **Folders & Tags:** Organize contacts into folders and subfolders (up to 2 levels deep, expanded on startup) with drag-and-drop moving, inline renaming, confirmation dialogs on delete, and customizable color tags (`Private` and `Work` included by default).
 - **Change History:** Automatic field-level audit log tracking updates to existing phone numbers, addresses, tags, and notes (initial entries into empty fields are skipped).
 - **Themes & View Zoom:** Includes 6 themes (*Standard Dark*, *Standard Light*, *Monokai*, *Nord*, *Midnight*, *Solarized Light*) and adjustable view zoom (`80%`–`175%`, defaulting to `100%`), saved automatically.
-- **Sync & CardDAV:** Synchronize Desktop and Docker instances in `Settings -> Sync` by entering the remote server address (e.g. `192.168.2.10:4180`) with optional HTTP/HTTPS proxy and connection timeout, or connect mobile clients via `/carddav/addressbook/`.
+- **Live Bidirectional Sync & CardDAV:** Automatically synchronizes Desktop and Docker instances on startup and live in real time via `Settings -> Sync` using the remote server address (e.g. `192.168.2.10:4180`), optional HTTP/HTTPS proxy, and configurable connection timeout, plus built-in `/carddav/addressbook/` support for mobile clients.
 - **Import, Export & Backups:** Supports vCard (`.vcf` 3.0 & 4.0), CSV (Cardium & Google Contacts), lossless JSON backup & restore (including folders, tags, and change history), and raw SQLite `.db` snapshots.
 - **Multilingual UI:** English (default) and German included.
 
@@ -94,7 +94,8 @@ Then open <http://localhost:4180>.
 | -------------------- | ---------------------- | ------------------------------------------------------------- |
 | `PORT`               | `4180`                 | HTTP server port                                              |
 | `DB_PATH`            | `/app/data/cardium.db` | Path to the SQLite database file                              |
-| `CARDIUM_SYNC_TOKEN` | *(empty)*              | Optional bearer token to restrict Sync and CardDAV endpoints  |
+| `CARDIUM_SYNC_TOKEN`      | *(empty)*              | Optional bearer token to restrict Sync and CardDAV endpoints        |
+| `CARDIUM_SYNC_SERVER_URL` | *(empty)*              | Optional remote Cardium server URL for automatic upstream live sync |
 
 ### Database Backup
 

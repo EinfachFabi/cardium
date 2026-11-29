@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, createWriteStream, existsSync, renameSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron';
 import { buildCardiumServer, type CardiumServer } from '@cardium/backend';
 import type { ReleaseAsset } from '@cardium/shared';
 
@@ -264,6 +264,12 @@ function registerUpdateIpc(): void {
         emit(100, 'installing');
         chmodSync(tempPath, 0o755);
         renameSync(tempPath, currentAppImage);
+        if (cardiumServer) {
+          const srv = cardiumServer;
+          cardiumServer = null;
+          await srv.syncService.flush(2_000).catch(() => undefined);
+          await srv.close().catch(() => undefined);
+        }
         app.relaunch({ execPath: currentAppImage });
         app.exit(0);
         return { ok: true };
@@ -273,9 +279,15 @@ function registerUpdateIpc(): void {
         const destPath = join(app.getPath('temp'), asset.name);
         await downloadFileWithProgress(asset.download_url, destPath, (p) => emit(p, 'downloading'));
         emit(100, 'installing');
+        if (cardiumServer) {
+          const srv = cardiumServer;
+          cardiumServer = null;
+          await srv.syncService.flush(2_000).catch(() => undefined);
+          await srv.close().catch(() => undefined);
+        }
         const args = /setup/i.test(asset.name) ? ['/S', '--force-run'] : [];
         spawn(destPath, args, { detached: true, stdio: 'ignore' }).unref();
-        setTimeout(() => app.quit(), 400);
+        setTimeout(() => app.exit(0), 200);
         return { ok: true };
       }
 
@@ -299,6 +311,11 @@ if (gotSingleInstanceLock) {
     try {
       const serverUrl = await startLocalBackend();
       await createMainWindow(serverUrl);
+
+      // Live sync: resync immediately after waking from sleep / unlocking the screen
+      const resync = () => cardiumServer?.syncService.requestSync(0);
+      powerMonitor.on('resume', resync);
+      powerMonitor.on('unlock-screen', resync);
 
       app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) {
@@ -324,10 +341,21 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', () => {
-  if (cardiumServer) {
-    const srv = cardiumServer;
-    cardiumServer = null;
-    void srv.close();
-  }
+let quitAfterFlush = false;
+app.on('before-quit', (event) => {
+  if (!cardiumServer || quitAfterFlush) return;
+  // Push pending local changes to the sync server before shutting down (max. a few seconds)
+  event.preventDefault();
+  quitAfterFlush = true;
+  const srv = cardiumServer;
+  cardiumServer = null;
+  void (async () => {
+    try {
+      await srv.syncService.flush(3_000);
+    } catch {
+      // ignore sync errors on shutdown
+    }
+    await srv.close().catch(() => undefined);
+    app.exit(0);
+  })();
 });

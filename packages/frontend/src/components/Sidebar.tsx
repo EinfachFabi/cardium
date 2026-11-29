@@ -541,7 +541,7 @@ export function Sidebar({
               <div
                 className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-xs"
                 style={{ backgroundColor: 'var(--accent)' }}
-                title={`${t('app.title')} ${t('app.subtitle')}`}
+                title={`${t('app.title')} ${t('app.subtitle')} · v${APP_VERSION}`}
               >
                 <BookUser className="w-5 h-5" />
               </div>

@@ -103,14 +103,6 @@ export function SettingsModal({
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !pendingDeleteTag) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, pendingDeleteTag]);
-
   const parsedTimeout = useCallback((raw: string) => {
     const n = Number.parseFloat(raw);
     return Number.isFinite(n) && n >= 0.1 && n <= 120 ? n : 2;
@@ -129,6 +121,17 @@ export function SettingsModal({
       setBanner({ type: 'error', message: err instanceof Error ? err.message : String(err) });
     }
   }, [onUpdateSettings, parsedTimeout, syncProxyUrl, syncServerUrl, syncTimeoutMinutes]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !pendingDeleteTag) {
+        if (syncDirtyRef.current) void persistSyncFields();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, pendingDeleteTag, persistSyncFields]);
 
   // Debounced auto-save whenever any sync field changes
   useEffect(() => {

@@ -168,7 +168,7 @@
     "sync": {
       "sectionTitle": "Sync",
       "clientTitle": "Remote Instance Sync",
-      "clientDesc": "Synchronize contacts, folders, tags, and change history with a Cardium Docker container or another remote Cardium instance.",
+      "clientDesc": "Automatically synchronizes contacts, folders, tags, and change history on startup and live in real time (bidirectionally) with a Cardium Docker container or remote instance.",
       "enableSync": "Enable automatic sync with remote server",
       "serverUrl": "Remote Server Address",
       "serverUrlPlaceholder": "192.168.2.10:4180 or https://cardium.example.com",

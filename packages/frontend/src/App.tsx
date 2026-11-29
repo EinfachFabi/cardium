@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type AppSettings,
   BASE_RENDER_SCALE,
+  type ChangeWaitResponse,
   type Contact,
   type ContactAuditEntry,
   type ContactInput,
@@ -122,6 +123,7 @@ export function App() {
     } catch {
       setSelectedContact(null);
       setSelectedHistory([]);
+      setSelectedContactUuid((prev) => (prev === uuid ? null : prev));
     }
   }, []);
 
@@ -225,6 +227,87 @@ export function App() {
       await loadSelectedContact(selectedContactUuid);
     }
   }, [loadMetadataAndCounts, loadFilteredContacts, loadSelectedContact, selectedContactUuid]);
+
+  // Live updates: refresh when data changes locally, through sync or from other clients (web, CardDAV)
+  const liveRefreshRef = useRef<(dataChanged: boolean) => Promise<void>>(async () => undefined);
+  liveRefreshRef.current = async (dataChanged: boolean) => {
+    const next = await api.getSettings().catch(() => null);
+    if (next) {
+      // Only merge sync status fields so open settings forms are never overwritten
+      setSettings((prev) =>
+        prev
+          ? {
+              ...prev,
+              last_sync_at: next.last_sync_at,
+              last_sync_status: next.last_sync_status,
+              last_sync_error: next.last_sync_error,
+            }
+          : next,
+      );
+    }
+    if (!dataChanged) return;
+    await Promise.all([loadMetadataAndCounts(), loadFilteredContacts()]);
+    // Never replace a contact that is currently being edited or created
+    if (paneMode === 'view' && selectedContactUuid) {
+      await loadSelectedContact(selectedContactUuid);
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let wakeSleep: (() => void) | null = null;
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          window.clearTimeout(timer);
+          if (wakeSleep === done) wakeSleep = null;
+          resolve();
+        };
+        const timer = window.setTimeout(done, ms);
+        wakeSleep = done;
+      });
+
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      wakeSleep?.();
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleResume);
+
+    void (async () => {
+      let cursor: ChangeWaitResponse | null = null;
+      let failures = 0;
+      while (!controller.signal.aborted) {
+        try {
+          const res = await api.waitForChanges(cursor, controller.signal);
+          const reconnected = failures > 0;
+          failures = 0;
+          if (cursor) {
+            const dataChanged = reconnected || res.rev !== cursor.rev;
+            const stateChanged = res.version !== cursor.version;
+            cursor = res;
+            if (dataChanged || stateChanged) {
+              await liveRefreshRef.current(dataChanged).catch(() => undefined);
+            }
+          } else {
+            cursor = res;
+            await liveRefreshRef.current(true).catch(() => undefined);
+          }
+        } catch {
+          if (controller.signal.aborted) break;
+          failures++;
+          await sleep(Math.min(15_000, 1_000 * 2 ** Math.min(failures, 4)));
+        }
+      }
+    })();
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleResume);
+      wakeSleep?.();
+      controller.abort();
+    };
+  }, []);
 
   const handleSaveContact = async (input: ContactInput) => {
     if (paneMode === 'create') {

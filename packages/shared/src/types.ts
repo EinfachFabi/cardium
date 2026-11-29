@@ -274,6 +274,8 @@ export interface SyncContactRecord {
 
 export interface SyncPullResponse {
   server_time: string;
+  /** Change revision of the remote instance at the time of the pull (v0.2.0+). Used as the next pull cursor. */
+  server_rev?: number;
   folders: Folder[];
   tags: Tag[];
   contacts: SyncContactRecord[];
@@ -297,6 +299,19 @@ export interface SyncCounts {
 export interface SyncPushResponse {
   server_time: string;
   applied: SyncCounts;
+  /** Change revision of the receiving instance before / after applying the batch (v0.2.0+). */
+  server_rev_before?: number;
+  server_rev?: number;
+}
+
+/** Response of the long-polling change feeds (`/api/sync/wait` and `/api/events/wait`). */
+export interface ChangeWaitResponse {
+  /** Current data change revision of the instance. */
+  rev: number;
+  /** In-memory state version (also bumps on sync status changes); only meaningful for `/api/events/wait`. */
+  version: number;
+  /** Whether the response was triggered by a change (false = long-poll timeout). */
+  changed: boolean;
 }
 
 export interface SyncRunResult {

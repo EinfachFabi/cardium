@@ -27,6 +27,7 @@ async function main() {
 
   const shutdown = async (signal: string) => {
     server.app.log.info(`Received ${signal}, shutting down Cardium server...`);
+    await server.syncService.flush(3_000).catch(() => undefined);
     await server.close();
     process.exit(0);
   };
