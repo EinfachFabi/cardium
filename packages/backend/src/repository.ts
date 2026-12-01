@@ -90,6 +90,7 @@ const SCALAR_CONTACT_FIELDS = [
 ] as const;
 
 const SETTINGS_KEYS: readonly (keyof AppSettings)[] = [
+  'setup_completed',
   'language',
   'theme',
   'zoom_factor',
@@ -878,10 +879,37 @@ export class CardiumRepository {
       .prepare(
         `SELECT uuid, contact_uuid, field_name, old_value, new_value, changed_at
          FROM contact_history
-         WHERE contact_uuid = ?
+         WHERE contact_uuid = ? AND deleted_at IS NULL
          ORDER BY changed_at DESC, rowid DESC`,
       )
       .all(contactUuid) as unknown as ContactAuditEntry[];
+  }
+
+  deleteContactHistoryEntry(contactUuid: string, entryUuid: string): boolean {
+    const res = this.db
+      .prepare(
+        `UPDATE contact_history SET deleted_at = ?
+         WHERE uuid = ? AND contact_uuid = ? AND deleted_at IS NULL`,
+      )
+      .run(new Date().toISOString(), entryUuid, contactUuid);
+    return Number(res.changes) > 0;
+  }
+
+  clearContactHistory(contactUuid: string): number {
+    const res = this.db
+      .prepare(
+        `UPDATE contact_history SET deleted_at = ?
+         WHERE contact_uuid = ? AND deleted_at IS NULL`,
+      )
+      .run(new Date().toISOString(), contactUuid);
+    return Number(res.changes) || 0;
+  }
+
+  clearAllHistory(): number {
+    const res = this.db
+      .prepare(`UPDATE contact_history SET deleted_at = ? WHERE deleted_at IS NULL`)
+      .run(new Date().toISOString());
+    return Number(res.changes) || 0;
   }
 
   getStats(): { contacts: number; folders: number; tags: number; history: number } {
@@ -892,7 +920,8 @@ export class CardiumRepository {
       tags: count(`SELECT COUNT(*) AS n FROM tags WHERE deleted_at IS NULL`),
       history: count(
         `SELECT COUNT(*) AS n FROM contact_history h
-         JOIN contacts c ON c.uuid = h.contact_uuid WHERE c.deleted_at IS NULL`,
+         JOIN contacts c ON c.uuid = h.contact_uuid
+         WHERE c.deleted_at IS NULL AND h.deleted_at IS NULL`,
       ),
     };
   }
@@ -921,6 +950,7 @@ export class CardiumRepository {
     const timeout = Number.parseFloat(map.get('sync_timeout_minutes') ?? '2');
 
     return {
+      setup_completed: map.get('setup_completed') === 'true',
       language: isLanguageCode(lang) ? lang : 'en',
       theme,
       zoom_factor: Number.isFinite(zoom) && zoom >= 0.5 && zoom <= 3 ? zoom : DEFAULT_ZOOM_FACTOR,
@@ -1018,7 +1048,10 @@ export class CardiumRepository {
     const tagRows = selectSince<TagRow>('tags', 'updated_at');
     const contactRows = selectSince<ContactRow & { sync_rev?: number }>('contacts', 'updated_at');
     const history = selectSince<ContactAuditEntry & { sync_rev?: number }>('contact_history', 'changed_at').map(
-      ({ sync_rev: _rev, ...entry }) => entry,
+      ({ sync_rev: _rev, ...entry }) => ({
+        ...entry,
+        deleted_at: entry.deleted_at ?? null,
+      }),
     );
 
     const contactUuids = contactRows.map((c) => c.uuid);
@@ -1212,24 +1245,33 @@ export class CardiumRepository {
         }
       }
 
-      // History (additive merge by UUID)
+      // History (additive merge by UUID + sync-safe soft-delete tombstones)
       const checkContactExists = this.db.prepare(`SELECT 1 FROM contacts WHERE uuid = ?`);
+      const getExistingHistory = this.db.prepare(`SELECT deleted_at FROM contact_history WHERE uuid = ?`);
       const insertHistory = this.db.prepare(
-        `INSERT OR IGNORE INTO contact_history (uuid, contact_uuid, field_name, old_value, new_value, changed_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO contact_history (uuid, contact_uuid, field_name, old_value, new_value, changed_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
+      const softDeleteHistory = this.db.prepare(`UPDATE contact_history SET deleted_at = ? WHERE uuid = ?`);
 
       for (const entry of payload.history ?? []) {
         if (!checkContactExists.get(entry.contact_uuid)) continue;
-        const res = insertHistory.run(
-          entry.uuid,
-          entry.contact_uuid,
-          entry.field_name,
-          entry.old_value ?? null,
-          entry.new_value ?? null,
-          entry.changed_at,
-        );
-        if (res.changes > 0) applied.history++;
+        const existing = getExistingHistory.get(entry.uuid) as unknown as { deleted_at: string | null } | undefined;
+        if (!existing) {
+          const res = insertHistory.run(
+            entry.uuid,
+            entry.contact_uuid,
+            entry.field_name,
+            entry.old_value ?? null,
+            entry.new_value ?? null,
+            entry.changed_at,
+            entry.deleted_at ?? null,
+          );
+          if (res.changes > 0) applied.history++;
+        } else if (entry.deleted_at && existing.deleted_at === null) {
+          const res = softDeleteHistory.run(entry.deleted_at, entry.uuid);
+          if (res.changes > 0) applied.history++;
+        }
       }
     });
 

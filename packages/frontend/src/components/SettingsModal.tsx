@@ -14,6 +14,7 @@ import {
   FileSpreadsheet,
   FileText,
   Globe,
+  History,
   Info,
   LoaderCircle,
   Palette,
@@ -90,6 +91,7 @@ export function SettingsModal({
   const [editingTagName, setEditingTagName] = useState('');
   const [editingTagColor, setEditingTagColor] = useState('#5b8def');
   const [pendingDeleteTag, setPendingDeleteTag] = useState<Tag | null>(null);
+  const [showClearAllHistoryConfirm, setShowClearAllHistoryConfirm] = useState(false);
 
   // Info & Updates state
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
@@ -128,14 +130,14 @@ export function SettingsModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !pendingDeleteTag) {
+      if (e.key === 'Escape' && !pendingDeleteTag && !showClearAllHistoryConfirm) {
         if (syncDirtyRef.current) void persistSyncFields();
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, pendingDeleteTag, persistSyncFields]);
+  }, [onClose, pendingDeleteTag, showClearAllHistoryConfirm, persistSyncFields]);
 
   // Debounced auto-save whenever any sync field changes
   useEffect(() => {
@@ -279,6 +281,17 @@ export function SettingsModal({
     try {
       await api.deleteTag(tag.uuid);
       await onDataChanged();
+    } catch (err) {
+      showBanner('error', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleClearAllHistory = async () => {
+    try {
+      const { deleted } = await api.clearAllHistory();
+      await onDataChanged();
+      setSystemInfo((prev) => (prev ? { ...prev, history_count: 0 } : prev));
+      showBanner('success', t('settings.backup.clearHistoryDone', { count: deleted }));
     } catch (err) {
       showBanner('error', err instanceof Error ? err.message : String(err));
     }
@@ -1021,6 +1034,34 @@ export function SettingsModal({
                       {t('settings.backup.downloadSqlite')}
                     </a>
                   </div>
+
+                  <div
+                    className="rounded-xl border p-4 space-y-3"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <History className="w-4.5 h-4.5 mt-0.5 shrink-0" style={{ color: 'var(--danger)' }} />
+                      <div>
+                        <div className="text-sm font-semibold">{t('settings.backup.clearHistoryTitle')}</div>
+                        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {t('settings.backup.clearHistoryDesc')}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowClearAllHistoryConfirm(true)}
+                      className="inline-flex px-3.5 py-2 rounded-xl border text-xs font-semibold items-center gap-1.5 cursor-pointer hover:bg-[var(--danger-soft)]"
+                      style={{
+                        backgroundColor: 'var(--bg-panel)',
+                        borderColor: 'var(--border-color)',
+                        color: 'var(--danger)',
+                      }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t('settings.backup.clearHistoryButton')}</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1477,6 +1518,19 @@ export function SettingsModal({
             setPendingDeleteTag(null);
             void confirmDeleteTag(target);
           }
+        }}
+      />
+
+      <ConfirmDialog
+        open={showClearAllHistoryConfirm}
+        title={t('settings.backup.confirmClearAllTitle')}
+        message={t('settings.backup.confirmClearAllMsg')}
+        confirmLabel={t('confirm.delete')}
+        cancelLabel={t('confirm.cancel')}
+        onCancel={() => setShowClearAllHistoryConfirm(false)}
+        onConfirm={() => {
+          setShowClearAllHistoryConfirm(false);
+          void handleClearAllHistory();
         }}
       />
     </>

@@ -103,6 +103,15 @@
         <div class="boot-sub">Loading address book…</div>
       </div>
     </div>
+    <script>
+      window.setTimeout(function () {
+        var el = document.getElementById('boot-splash');
+        if (el) {
+          el.classList.add('boot-splash-hide');
+          window.setTimeout(function () { el.remove(); }, 250);
+        }
+      }, 7000);
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

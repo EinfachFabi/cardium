@@ -28,7 +28,13 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(url, { ...init, headers });
+  const signal =
+    init?.signal ??
+    (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(15_000)
+      : undefined);
+
+  const res = await fetch(url, { ...init, headers, signal });
   if (res.status === 204) {
     return undefined as T;
   }
@@ -99,6 +105,27 @@ export const api = {
     await requestJson<void>(`/api/contacts/${encodeURIComponent(uuid)}`, {
       method: 'DELETE',
     });
+  },
+
+  async deleteContactHistoryEntry(
+    contactUuid: string,
+    entryUuid: string,
+  ): Promise<{ history: ContactAuditEntry[] }> {
+    return requestJson<{ history: ContactAuditEntry[] }>(
+      `/api/contacts/${encodeURIComponent(contactUuid)}/history/${encodeURIComponent(entryUuid)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  async clearContactHistory(contactUuid: string): Promise<{ deleted: number; history: ContactAuditEntry[] }> {
+    return requestJson<{ deleted: number; history: ContactAuditEntry[] }>(
+      `/api/contacts/${encodeURIComponent(contactUuid)}/history`,
+      { method: 'DELETE' },
+    );
+  },
+
+  async clearAllHistory(): Promise<{ deleted: number }> {
+    return requestJson<{ deleted: number }>('/api/history', { method: 'DELETE' });
   },
 
   getSingleContactVcardUrl(uuid: string, version: '3.0' | '4.0' = '3.0'): string {

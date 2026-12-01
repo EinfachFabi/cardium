@@ -1,6 +1,6 @@
 {
   "name": "cardium-address-book",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Classic, self-hostable and offline-first address book inspired by Trilium Notes (Web/Docker + Windows/Linux Desktop).",
   "private": true,
   "license": "MIT",

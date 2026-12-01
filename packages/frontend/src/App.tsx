@@ -20,6 +20,7 @@ import { api } from './api';
 import { ContactDetailPane } from './components/ContactDetailPane';
 import { ContactListPane } from './components/ContactListPane';
 import { DuplicatesModal } from './components/DuplicatesModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { useI18n } from './i18n/I18nContext';
@@ -62,6 +63,12 @@ export function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const selectedContactUuidRef = useRef<string | null>(null);
+  const selectedLoadSeqRef = useRef(0);
+  const filteredLoadSeqRef = useRef(0);
+  const metadataLoadSeqRef = useRef(0);
+
+  selectedContactUuidRef.current = selectedContactUuid;
 
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -99,17 +106,20 @@ export function App() {
   }, [settings?.zoom_factor]);
 
   const loadMetadataAndCounts = useCallback(async () => {
+    const seq = ++metadataLoadSeqRef.current;
     const [loadedFolders, loadedTags, fullList] = await Promise.all([
       api.listFolders(),
       api.listTags(),
       api.listContacts(),
     ]);
+    if (seq !== metadataLoadSeqRef.current) return;
     setFolders(loadedFolders);
     setTags(loadedTags);
     setAllContacts(fullList);
   }, []);
 
   const loadFilteredContacts = useCallback(async () => {
+    const seq = ++filteredLoadSeqRef.current;
     const list = await api.listContacts({
       search,
       folderUuid: selectedFolderUuid ?? undefined,
@@ -117,10 +127,12 @@ export function App() {
       sortBy,
       sortDir,
     });
+    if (seq !== filteredLoadSeqRef.current) return;
     setFilteredContacts(list);
   }, [search, selectedFolderUuid, selectedTagUuid, sortBy, sortDir]);
 
   const loadSelectedContact = useCallback(async (uuid: string | null) => {
+    const seq = ++selectedLoadSeqRef.current;
     if (!uuid) {
       setSelectedContact(null);
       setSelectedHistory([]);
@@ -128,9 +140,11 @@ export function App() {
     }
     try {
       const detail = await api.getContact(uuid);
+      if (seq !== selectedLoadSeqRef.current) return;
       setSelectedContact(detail.contact);
       setSelectedHistory(detail.history);
     } catch {
+      if (seq !== selectedLoadSeqRef.current) return;
       setSelectedContact(null);
       setSelectedHistory([]);
       setSelectedContactUuid((prev) => (prev === uuid ? null : prev));
@@ -153,8 +167,8 @@ export function App() {
       } finally {
         const elapsed = Date.now() - startedAt;
         const remaining = Math.max(0, 260 - elapsed);
-        setTimeout(() => {
-          if (active) hideBootSplash();
+        window.setTimeout(() => {
+          hideBootSplash();
         }, remaining);
       }
     })();
@@ -280,23 +294,29 @@ export function App() {
     return t('sidebar.allContacts');
   }, [isBirthdaysView, selectedFolderUuid, selectedTagUuid, folders, tags, t, formatTagName]);
 
-  const refreshAllData = useCallback(async () => {
-    await Promise.all([loadMetadataAndCounts(), loadFilteredContacts()]);
-    if (selectedContactUuid) {
-      await loadSelectedContact(selectedContactUuid);
-    }
-  }, [loadMetadataAndCounts, loadFilteredContacts, loadSelectedContact, selectedContactUuid]);
+  const refreshAllData = useCallback(
+    async (overrideSelectedUuid?: string | null) => {
+      const targetUuid =
+        overrideSelectedUuid !== undefined ? overrideSelectedUuid : selectedContactUuidRef.current;
+      await Promise.all([loadMetadataAndCounts(), loadFilteredContacts()]);
+      if (targetUuid) {
+        await loadSelectedContact(targetUuid);
+      }
+    },
+    [loadMetadataAndCounts, loadFilteredContacts, loadSelectedContact],
+  );
 
   // Live updates: refresh when data changes locally, through sync or from other clients (web, CardDAV)
   const liveRefreshRef = useRef<(dataChanged: boolean) => Promise<void>>(async () => undefined);
   liveRefreshRef.current = async (dataChanged: boolean) => {
     const next = await api.getSettings().catch(() => null);
     if (next) {
-      // Only merge sync status fields so open settings forms are never overwritten
+      // Only merge sync status and setup flags so open settings forms are never overwritten
       setSettings((prev) =>
         prev
           ? {
               ...prev,
+              setup_completed: next.setup_completed,
               last_sync_at: next.last_sync_at,
               last_sync_status: next.last_sync_status,
               last_sync_error: next.last_sync_error,
@@ -307,8 +327,9 @@ export function App() {
     if (!dataChanged) return;
     await Promise.all([loadMetadataAndCounts(), loadFilteredContacts()]);
     // Never replace a contact that is currently being edited or created
-    if (paneMode === 'view' && selectedContactUuid) {
-      await loadSelectedContact(selectedContactUuid);
+    const activeUuid = selectedContactUuidRef.current;
+    if (paneMode === 'view' && activeUuid) {
+      await loadSelectedContact(activeUuid);
     }
   };
 
@@ -369,9 +390,11 @@ export function App() {
   }, []);
 
   // Global keyboard shortcuts (Ctrl+K / Ctrl+F search, Ctrl+N new, E edit, ↑/↓ navigate list)
+  const isOnboardingOpen = Boolean(settings && !settings.setup_completed);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isSettingsOpen || isDuplicatesOpen) return;
+      if (isSettingsOpen || isDuplicatesOpen || isOnboardingOpen) return;
 
       const key = e.key.toLowerCase();
       const target = e.target as HTMLElement | null;
@@ -430,7 +453,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isSettingsOpen, isDuplicatesOpen, paneMode, selectedContact, displayedContacts, selectedContactUuid]);
+  }, [isSettingsOpen, isDuplicatesOpen, isOnboardingOpen, paneMode, selectedContact, displayedContacts, selectedContactUuid]);
 
   const handleSaveContact = async (input: ContactInput) => {
     if (paneMode === 'create') {
@@ -456,6 +479,29 @@ export function App() {
     setPaneMode('view');
     setMobilePane('list');
     await Promise.all([loadMetadataAndCounts(), loadFilteredContacts()]);
+  };
+
+  const handleDeleteHistoryEntry = async (contactUuid: string, entryUuid: string) => {
+    try {
+      const { history } = await api.deleteContactHistoryEntry(contactUuid, entryUuid);
+      if (selectedContactUuidRef.current === contactUuid) {
+        setSelectedHistory(history);
+      }
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleClearContactHistory = async (contactUuid: string) => {
+    try {
+      await api.clearContactHistory(contactUuid);
+      if (selectedContactUuidRef.current === contactUuid) {
+        setSelectedHistory([]);
+      }
+      showToast('success', t('history.clearedToast'));
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleCreateFolder = async (name: string, parentUuid: string | null) => {
@@ -675,9 +721,13 @@ export function App() {
         onSortDirToggle={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
         onBirthdaysRangeChange={setBirthdaysRange}
         onSelectContact={(uuid) => {
+          selectedContactUuidRef.current = uuid;
           setSelectedContactUuid(uuid);
           setPaneMode('view');
           setMobilePane('detail');
+          if (uuid === selectedContactUuid && (!selectedContact || selectedContact.uuid !== uuid)) {
+            void loadSelectedContact(uuid);
+          }
         }}
         onSelectedUuidsChange={setSelectedUuids}
         onBulkMoveFolder={handleBulkMoveFolder}
@@ -708,6 +758,8 @@ export function App() {
         }}
         onSave={handleSaveContact}
         onDelete={handleDeleteContact}
+        onDeleteHistoryEntry={handleDeleteHistoryEntry}
+        onClearContactHistory={handleClearContactHistory}
       />
 
       {isSettingsOpen && settings && (
@@ -729,9 +781,26 @@ export function App() {
           tags={tags}
           onClose={() => setIsDuplicatesOpen(false)}
           onMerged={async (count, primaryUuid) => {
+            selectedContactUuidRef.current = primaryUuid;
             setSelectedContactUuid(primaryUuid);
-            await refreshAllData();
+            setSelectedUuids(new Set());
+            setPaneMode('view');
+            await refreshAllData(primaryUuid);
             showToast('success', t('duplicates.mergedToast', { count }));
+          }}
+        />
+      )}
+
+      {isOnboardingOpen && settings && (
+        <OnboardingModal
+          settings={settings}
+          isSyncing={isSyncing}
+          onUpdateSettings={handleUpdateSettings}
+          onTriggerSync={handleTriggerSync}
+          onDataChanged={() => refreshAllData()}
+          onComplete={async () => {
+            await handleUpdateSettings({ setup_completed: true });
+            await refreshAllData();
           }}
         />
       )}

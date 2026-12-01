@@ -1,4 +1,4 @@
-import { MAX_PHOTO_DATA_URL_LENGTH, type Contact, type ContactInput } from '@cardium/shared';
+import { isValidEmail, MAX_PHOTO_DATA_URL_LENGTH, type Contact, type ContactInput } from '@cardium/shared';
 
 export interface ParsedVCardContact {
   uuid?: string;
@@ -330,7 +330,7 @@ function parseSingleVCard(cardLines: string[]): ParsedVCardContact | null {
       }
       case 'EMAIL': {
         const email = unescapeVCardValue(rawValue).trim().replace(/^mailto:/i, '').trim();
-        if (!email) break;
+        if (!email || !isValidEmail(email)) break;
         if (paramsUpper.includes('WORK')) {
           if (!emailWork) emailWork = email;
           else if (!emailPrivate) emailPrivate = email;

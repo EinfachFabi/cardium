@@ -22,7 +22,16 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { Contact, ContactAuditEntry, ContactInput, Folder, Tag } from '@cardium/shared';
+import {
+  type Contact,
+  type ContactAuditEntry,
+  type ContactInput,
+  type Folder,
+  formatPhoneOnChange,
+  isValidEmail,
+  type Tag,
+  toTelHref,
+} from '@cardium/shared';
 import { api } from '../api';
 import { useI18n } from '../i18n/I18nContext';
 import { resizeImageFileToDataUrl } from '../utils/avatar';
@@ -42,6 +51,8 @@ interface ContactDetailPaneProps {
   onCancelEdit: () => void;
   onSave: (input: ContactInput) => Promise<void>;
   onDelete: (contact: Contact) => Promise<void>;
+  onDeleteHistoryEntry?: (contactUuid: string, entryUuid: string) => Promise<void>;
+  onClearContactHistory?: (contactUuid: string) => Promise<void>;
 }
 
 const EMPTY_FORM: ContactInput = {
@@ -110,6 +121,8 @@ export function ContactDetailPane({
   onCancelEdit,
   onSave,
   onDelete,
+  onDeleteHistoryEntry,
+  onClearContactHistory,
 }: ContactDetailPaneProps) {
   const { t, language, formatTagName } = useI18n();
   const [form, setForm] = useState<ContactInput>(EMPTY_FORM);
@@ -117,6 +130,7 @@ export function ContactDetailPane({
   const [isSaving, setIsSaving] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
 
@@ -195,10 +209,54 @@ export function ContactDetailPane({
     });
   };
 
+  const handlePhoneInputChange = (
+    field: 'phone_mobile' | 'phone_home' | 'phone_work',
+    e: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const inputEl = e.target;
+    const rawNext = inputEl.value;
+    const prevValue = form[field] ?? '';
+    const caretPos = inputEl.selectionStart ?? rawNext.length;
+    const isAtEnd = caretPos >= rawNext.length;
+    const isInserting = rawNext.length > prevValue.length;
+    const tokensBeforeCaret = (rawNext.slice(0, caretPos).match(/[+\d]/g) ?? []).length;
+
+    const formatted = formatPhoneOnChange(prevValue, rawNext);
+    setForm((prev) => ({ ...prev, [field]: formatted }));
+
+    window.requestAnimationFrame(() => {
+      if (document.activeElement !== inputEl) return;
+      if (isAtEnd && isInserting) {
+        inputEl.setSelectionRange(formatted.length, formatted.length);
+        return;
+      }
+      let seen = 0;
+      let nextPos = formatted.length;
+      for (let i = 0; i < formatted.length; i++) {
+        if (formatted[i] === '+' || (formatted[i] >= '0' && formatted[i] <= '9')) {
+          seen++;
+        }
+        if (seen >= tokensBeforeCaret) {
+          nextPos = i + 1;
+          break;
+        }
+      }
+      if (tokensBeforeCaret === 0) nextPos = 0;
+      inputEl.setSelectionRange(nextPos, nextPos);
+    });
+  };
+
+  const privateEmailInvalid = Boolean(form.email_private?.trim()) && !isValidEmail(form.email_private ?? '');
+  const workEmailInvalid = Boolean(form.email_work?.trim()) && !isValidEmail(form.email_work ?? '');
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form.first_name.trim() && !form.last_name.trim()) {
       setError(t('contact.validation.nameRequired'));
+      return;
+    }
+    if (privateEmailInvalid || workEmailInvalid) {
+      setError(t('contact.validation.emailInvalid'));
       return;
     }
 
@@ -277,6 +335,7 @@ export function ContactDetailPane({
       >
         <form
           ref={formRef}
+          noValidate
           onSubmit={handleSubmit}
           onKeyDown={handleFormKeyDown}
           className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5"
@@ -486,9 +545,18 @@ export function ContactDetailPane({
                   value={form.email_private ?? ''}
                   onChange={(e) => setForm({ ...form, email_private: e.target.value })}
                   placeholder={t('contact.placeholders.email_private')}
+                  aria-invalid={privateEmailInvalid}
                   className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
-                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    borderColor: privateEmailInvalid ? 'var(--danger)' : 'var(--border-color)',
+                  }}
                 />
+                {privateEmailInvalid && (
+                  <p className="mt-1 text-[11px] font-medium" style={{ color: 'var(--danger)' }}>
+                    {t('contact.validation.emailInvalid')}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1.5">{t('contact.fields.email_work')}</label>
@@ -497,9 +565,18 @@ export function ContactDetailPane({
                   value={form.email_work ?? ''}
                   onChange={(e) => setForm({ ...form, email_work: e.target.value })}
                   placeholder={t('contact.placeholders.email_work')}
+                  aria-invalid={workEmailInvalid}
                   className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
-                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    borderColor: workEmailInvalid ? 'var(--danger)' : 'var(--border-color)',
+                  }}
                 />
+                {workEmailInvalid && (
+                  <p className="mt-1 text-[11px] font-medium" style={{ color: 'var(--danger)' }}>
+                    {t('contact.validation.emailInvalid')}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -523,7 +600,7 @@ export function ContactDetailPane({
                 <input
                   type="tel"
                   value={form.phone_mobile ?? ''}
-                  onChange={(e) => setForm({ ...form, phone_mobile: e.target.value })}
+                  onChange={(e) => handlePhoneInputChange('phone_mobile', e)}
                   placeholder={t('contact.placeholders.phone_mobile')}
                   className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
                   style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
@@ -534,7 +611,7 @@ export function ContactDetailPane({
                 <input
                   type="tel"
                   value={form.phone_home ?? ''}
-                  onChange={(e) => setForm({ ...form, phone_home: e.target.value })}
+                  onChange={(e) => handlePhoneInputChange('phone_home', e)}
                   placeholder={t('contact.placeholders.phone_home')}
                   className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
                   style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
@@ -545,7 +622,7 @@ export function ContactDetailPane({
                 <input
                   type="tel"
                   value={form.phone_work ?? ''}
-                  onChange={(e) => setForm({ ...form, phone_work: e.target.value })}
+                  onChange={(e) => handlePhoneInputChange('phone_work', e)}
                   placeholder={t('contact.placeholders.phone_work')}
                   className="w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-[var(--accent)]"
                   style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}
@@ -935,7 +1012,7 @@ export function ContactDetailPane({
                   {val ? (
                     <span className="flex items-center gap-1.5 font-medium">
                       <a
-                        href={`tel:${val.replace(/\s+/g, '')}`}
+                        href={toTelHref(val)}
                         className="hover:underline"
                         style={{ color: 'var(--accent)' }}
                       >
@@ -1032,7 +1109,7 @@ export function ContactDetailPane({
           className="p-4 rounded-xl border space-y-3"
           style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
               className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5"
               style={{ color: 'var(--text-muted)' }}
@@ -1041,12 +1118,29 @@ export function ContactDetailPane({
               {t('contact.sections.history')}
             </h2>
             {history.length > 0 && (
-              <span
-                className="text-xs px-2 py-0.5 rounded-md tabular-nums"
-                style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
-              >
-                {t('history.entriesCount', { count: history.length })}
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className="text-xs px-2 py-0.5 rounded-md tabular-nums"
+                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  {t('history.entriesCount', { count: history.length })}
+                </span>
+                {onClearContactHistory && (
+                  <button
+                    type="button"
+                    onClick={() => setShowClearHistoryConfirm(true)}
+                    className="px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors hover:bg-[var(--danger-soft)]"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--danger)',
+                    }}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{t('history.clearContact')}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -1064,9 +1158,23 @@ export function ContactDetailPane({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold">{t(`contact.fields.${entry.field_name}`)}</span>
-                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {formatTimestamp(entry.changed_at)}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {formatTimestamp(entry.changed_at)}
+                      </span>
+                      {onDeleteHistoryEntry && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteHistoryEntry(c.uuid, entry.uuid)}
+                          title={t('history.deleteEntry')}
+                          aria-label={t('history.deleteEntry')}
+                          className="p-1 rounded-md cursor-pointer transition-colors hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 break-all">
                     <span
@@ -1113,6 +1221,19 @@ export function ContactDetailPane({
         onConfirm={() => {
           setShowDeleteConfirm(false);
           void onDelete(c);
+        }}
+      />
+
+      <ConfirmDialog
+        open={showClearHistoryConfirm}
+        title={t('history.confirmClearContactTitle')}
+        message={t('history.confirmClearContactMsg', { name: fullName })}
+        confirmLabel={t('confirm.delete')}
+        cancelLabel={t('confirm.cancel')}
+        onCancel={() => setShowClearHistoryConfirm(false)}
+        onConfirm={() => {
+          setShowClearHistoryConfirm(false);
+          void onClearContactHistory?.(c.uuid);
         }}
       />
     </main>

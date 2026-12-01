@@ -311,6 +311,31 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
     return { history: repo.getContactHistory(req.params.uuid) };
   });
 
+  app.delete<{ Params: { uuid: string; entryUuid: string } }>(
+    '/api/contacts/:uuid/history/:entryUuid',
+    async (req, reply) => {
+      if (!repo.getContact(req.params.uuid)) return reply.code(404).send({ error: 'Contact not found.' });
+      if (!repo.deleteContactHistoryEntry(req.params.uuid, req.params.entryUuid)) {
+        return reply.code(404).send({ error: 'History entry not found.' });
+      }
+      triggerBackgroundSync();
+      return { history: repo.getContactHistory(req.params.uuid) };
+    },
+  );
+
+  app.delete<{ Params: { uuid: string } }>('/api/contacts/:uuid/history', async (req, reply) => {
+    if (!repo.getContact(req.params.uuid)) return reply.code(404).send({ error: 'Contact not found.' });
+    const deleted = repo.clearContactHistory(req.params.uuid);
+    if (deleted > 0) triggerBackgroundSync();
+    return { deleted, history: [] };
+  });
+
+  app.delete('/api/history', async () => {
+    const deleted = repo.clearAllHistory();
+    if (deleted > 0) triggerBackgroundSync();
+    return { deleted };
+  });
+
   app.get<{ Params: { uuid: string }; Querystring: { version?: string } }>(
     '/api/contacts/:uuid/export/vcard',
     async (req, reply) => {
@@ -545,7 +570,7 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
       folders: fullDump.folders.filter((f) => f.deleted_at === null),
       tags: fullDump.tags.filter((t) => t.deleted_at === null),
       contacts: fullDump.contacts.filter((c) => c.deleted_at === null),
-      history: fullDump.history,
+      history: fullDump.history.filter((h) => !h.deleted_at),
     };
 
     return reply
@@ -678,11 +703,16 @@ export async function buildCardiumServer(options: BuildServerOptions = {}): Prom
     await app.register(fastifyStatic, {
       root: options.staticDir,
       prefix: '/',
-      wildcard: false,
+      wildcard: true,
     });
 
     app.setNotFoundHandler(async (req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/carddav') || req.url.startsWith('/.well-known/')) {
+      if (
+        req.url.startsWith('/api/') ||
+        req.url.startsWith('/carddav') ||
+        req.url.startsWith('/.well-known/') ||
+        req.url.startsWith('/assets/')
+      ) {
         return reply.code(404).send({ error: 'Endpoint not found.' });
       }
       if (existsSync(join(options.staticDir!, 'index.html'))) {

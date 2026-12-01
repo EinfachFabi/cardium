@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { DEFAULT_TAG_UUIDS, type Contact, type DuplicateGroup } from '@cardium/shared';
+import {
+  DEFAULT_TAG_UUIDS,
+  formatPhoneNumber,
+  formatPhoneOnChange,
+  isValidEmail,
+  toTelHref,
+  type Contact,
+  type DuplicateGroup,
+} from '@cardium/shared';
 import { buildCardiumServer } from '../app.js';
 
 // Minimal valid 1x1 JPEG base64 payload for avatar tests
@@ -276,6 +287,220 @@ describe('Cardium v0.2.0 features (email, avatars, birthdays .ics, bulk actions,
       assert.equal(server.repo.getContact(c3.uuid), null);
     } finally {
       await server.close();
+    }
+  });
+
+  it('auto-spaces phone numbers, keeps dialable tel: links, and validates emails with @', async () => {
+    // Phone formatting helpers
+    assert.equal(formatPhoneNumber('+491701234567'), '+49 170 1234567');
+    assert.equal(formatPhoneNumber('+4930123456'), '+49 30 123456');
+    assert.equal(formatPhoneNumber('01701234567'), '0170 1234567');
+    assert.equal(formatPhoneNumber('+44 7700 900077'), '+44 7700 900077');
+    assert.equal(formatPhoneNumber('+1-202-555-0101'), '+1-202-555-0101');
+    assert.equal(formatPhoneOnChange('+4', '+49'), '+49 ');
+    assert.equal(formatPhoneOnChange('+49 17', '+49 170'), '+49 170 ');
+    assert.equal(formatPhoneOnChange('+49 ', '+49'), '+49');
+    assert.equal(toTelHref('+49 170 1234567'), 'tel:+491701234567');
+
+    // Email validation helper
+    assert.equal(isValidEmail('ada@example.com'), true);
+    assert.equal(isValidEmail('work'), false);
+    assert.equal(isValidEmail('ada.example.com'), false);
+    assert.equal(isValidEmail('@'), false);
+    assert.equal(isValidEmail('ada@'), false);
+    assert.equal(isValidEmail('@example.com'), false);
+
+    const server = await buildCardiumServer({ dbPath: ':memory:' });
+    try {
+      // Unspaced phone numbers are auto-spaced on create across mobile, home, and work
+      const createOk = await server.app.inject({
+        method: 'POST',
+        url: '/api/contacts',
+        payload: {
+          first_name: 'Max',
+          last_name: 'Mustermann',
+          phone_mobile: '+491701234567',
+          phone_home: '+4930123456',
+          phone_work: '01709876543',
+          email_private: 'max@beispiel.de',
+        },
+      });
+      assert.equal(createOk.statusCode, 201);
+      const created = (createOk.json() as { contact: Contact }).contact;
+      assert.equal(created.phone_mobile, '+49 170 1234567');
+      assert.equal(created.phone_home, '+49 30 123456');
+      assert.equal(created.phone_work, '0170 9876543');
+
+      // Plain words / missing @ are rejected on create, update, and merge
+      for (const badEmail of ['keine', 'ada.example.com', '@', 'ada@', '@example.com']) {
+        const badCreate = await server.app.inject({
+          method: 'POST',
+          url: '/api/contacts',
+          payload: { first_name: 'Bad', last_name: 'Email', email_private: badEmail },
+        });
+        assert.equal(badCreate.statusCode, 400);
+
+        const badUpdate = await server.app.inject({
+          method: 'PUT',
+          url: `/api/contacts/${created.uuid}`,
+          payload: { first_name: 'Max', last_name: 'Mustermann', email_work: badEmail },
+        });
+        assert.equal(badUpdate.statusCode, 400);
+      }
+
+      const dup = server.repo.createContact({ first_name: 'Max', last_name: 'M.' });
+      const badMerge = await server.app.inject({
+        method: 'POST',
+        url: '/api/contacts/merge',
+        payload: {
+          primary_uuid: created.uuid,
+          duplicate_uuids: [dup.uuid],
+          merged_input: { first_name: 'Max', last_name: 'Mustermann', email_private: 'not-an-email' },
+        },
+      });
+      assert.equal(badMerge.statusCode, 400);
+
+      // CSV & vCard imports discard non-@ words in email fields without dropping the contact
+      const csvImport = await server.app.inject({
+        method: 'POST',
+        url: '/api/import/csv',
+        payload: {
+          content: 'first_name,last_name,email_private,email_work\nErika,Muster,keine,erika@firma.de\n',
+        },
+      });
+      assert.equal(csvImport.statusCode, 200);
+      assert.equal(csvImport.json().summary.imported, 1);
+      const erika = server.repo.listContacts({ search: 'Erika' })[0];
+      assert.equal(erika?.email_private, '');
+      assert.equal(erika?.email_work, 'erika@firma.de');
+
+      const vcfImport = await server.app.inject({
+        method: 'POST',
+        url: '/api/import/vcard',
+        payload: {
+          content:
+            'BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;Jane;;;\r\nFN:Jane Doe\r\nEMAIL;TYPE=HOME:notanemail\r\nEMAIL;TYPE=WORK:jane@work.example\r\nEND:VCARD\r\n',
+        },
+      });
+      assert.equal(vcfImport.statusCode, 200);
+      assert.equal(vcfImport.json().summary.imported, 1);
+      const jane = server.repo.listContacts({ search: 'Jane' })[0];
+      assert.equal(jane?.email_private, '');
+      assert.equal(jane?.email_work, 'jane@work.example');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('tracks first-start setup_completed and auto-completes on upgraded populated databases', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'cardium-onboarding-test-'));
+    const dbPath = join(tempDir, 'cardium.db');
+    try {
+      // Fresh DB starts with setup_completed: false
+      const firstRun = await buildCardiumServer({ dbPath });
+      assert.equal(firstRun.repo.getSettings().setup_completed, false);
+
+      // Completing setup via API sets setup_completed: true
+      const putRes = await firstRun.app.inject({
+        method: 'PUT',
+        url: '/api/settings',
+        payload: { setup_completed: true },
+      });
+      assert.equal(putRes.statusCode, 200);
+      assert.equal(putRes.json().settings.setup_completed, true);
+
+      // Simulate an existing pre-onboarding database with contacts and no setup_completed key
+      firstRun.repo.createContact({ first_name: 'Existing', last_name: 'User' });
+      firstRun.db.prepare(`DELETE FROM settings WHERE key = 'setup_completed'`).run();
+      await firstRun.close();
+
+      // Reopening the populated DB must auto-migrate setup_completed to true
+      const upgraded = await buildCardiumServer({ dbPath });
+      try {
+        assert.equal(upgraded.repo.getSettings().setup_completed, true);
+      } finally {
+        await upgraded.close();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('deletes individual, per-contact, and global change history and syncs deletions', async () => {
+    const hub = await buildCardiumServer({ dbPath: ':memory:' });
+    const client = await buildCardiumServer({ dbPath: ':memory:' });
+    try {
+      const hubAddress = await hub.app.listen({ port: 0, host: '127.0.0.1' });
+      client.repo.updateSettings({ sync_server_url: hubAddress, sync_timeout_minutes: 0.5 });
+
+      const c1 = client.repo.createContact({
+        first_name: 'Ada',
+        last_name: 'Lovelace',
+        city: 'London',
+        notes: 'v1',
+      });
+      client.repo.updateContact(c1.uuid, {
+        first_name: 'Ada',
+        last_name: 'Lovelace',
+        city: 'Bristol',
+        notes: 'v2',
+      });
+      const c2 = client.repo.createContact({
+        first_name: 'Alan',
+        last_name: 'Turing',
+        city: 'London',
+      });
+      client.repo.updateContact(c2.uuid, {
+        first_name: 'Alan',
+        last_name: 'Turing',
+        city: 'Manchester',
+      });
+
+      await client.syncService.runSync();
+      assert.equal(hub.repo.getContactHistory(c1.uuid).length, 2);
+      assert.equal(hub.repo.getContactHistory(c2.uuid).length, 1);
+
+      // Delete a single history entry on c1
+      const c1History = client.repo.getContactHistory(c1.uuid);
+      const delOne = await client.app.inject({
+        method: 'DELETE',
+        url: `/api/contacts/${c1.uuid}/history/${c1History[0].uuid}`,
+      });
+      assert.equal(delOne.statusCode, 200);
+      assert.equal(delOne.json().history.length, 1);
+
+      // Sync propagates single-entry deletion to hub
+      await client.syncService.runSync();
+      assert.equal(hub.repo.getContactHistory(c1.uuid).length, 1);
+
+      // Clear remaining history on c1
+      const clearC1 = await client.app.inject({
+        method: 'DELETE',
+        url: `/api/contacts/${c1.uuid}/history`,
+      });
+      assert.equal(clearC1.statusCode, 200);
+      assert.equal(clearC1.json().deleted, 1);
+      assert.equal(client.repo.getContactHistory(c1.uuid).length, 0);
+      assert.equal(client.repo.getContactHistory(c2.uuid).length, 1);
+
+      // Clear entire global history across all contacts
+      const clearAll = await client.app.inject({
+        method: 'DELETE',
+        url: '/api/history',
+      });
+      assert.equal(clearAll.statusCode, 200);
+      assert.equal(clearAll.json().deleted, 1);
+      assert.equal(client.repo.getContactHistory(c2.uuid).length, 0);
+      assert.equal(client.repo.getStats().history, 0);
+
+      // Sync propagates all deletions to hub without resurrecting deleted entries
+      await client.syncService.runSync();
+      assert.equal(hub.repo.getContactHistory(c1.uuid).length, 0);
+      assert.equal(hub.repo.getContactHistory(c2.uuid).length, 0);
+      assert.equal(hub.repo.getStats().history, 0);
+    } finally {
+      await client.close();
+      await hub.close();
     }
   });
 });

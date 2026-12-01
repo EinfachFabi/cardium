@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS contact_history (
   field_name   TEXT NOT NULL,
   old_value    TEXT,
   new_value    TEXT,
-  changed_at   TEXT NOT NULL
+  changed_at   TEXT NOT NULL,
+  deleted_at   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -126,7 +127,7 @@ function migrateSyncRevisions(db: DatabaseSync): void {
   }
 }
 
-function migrate(db: DatabaseSync): void {
+function migrate(db: DatabaseSync, hadSettingsTable: boolean): void {
   const contactColumns = db.prepare('PRAGMA table_info(contacts)').all() as { name?: string }[];
   if (!contactColumns.some((col) => col.name === 'folder_uuid')) {
     db.exec('ALTER TABLE contacts ADD COLUMN folder_uuid TEXT;');
@@ -135,6 +136,11 @@ function migrate(db: DatabaseSync): void {
     if (!contactColumns.some((c) => c.name === col)) {
       db.exec(`ALTER TABLE contacts ADD COLUMN ${col} TEXT NOT NULL DEFAULT '';`);
     }
+  }
+
+  const historyColumns = db.prepare('PRAGMA table_info(contact_history)').all() as { name?: string }[];
+  if (!historyColumns.some((col) => col.name === 'deleted_at')) {
+    db.exec('ALTER TABLE contact_history ADD COLUMN deleted_at TEXT;');
   }
 
   db.exec(`
@@ -172,6 +178,26 @@ function migrate(db: DatabaseSync): void {
     db.prepare(`UPDATE settings SET value = '' WHERE key = 'server_auth_token'`).run();
     db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('open_sync_default_applied', 'true')`).run();
   }
+
+  // One-time migration: existing populated or sync-configured databases should skip first-run onboarding
+  if (hadSettingsTable) {
+    const setupRow = db
+      .prepare(`SELECT value FROM settings WHERE key = 'setup_completed'`)
+      .get() as { value?: string } | undefined;
+    if (!setupRow) {
+      const contactsCount =
+        Number((db.prepare(`SELECT COUNT(*) AS n FROM contacts WHERE deleted_at IS NULL`).get() as { n?: number } | undefined)?.n) || 0;
+      const foldersCount =
+        Number((db.prepare(`SELECT COUNT(*) AS n FROM folders WHERE deleted_at IS NULL`).get() as { n?: number } | undefined)?.n) || 0;
+      const syncUrl =
+        ((db.prepare(`SELECT value FROM settings WHERE key = 'sync_server_url'`).get() as { value?: string } | undefined)?.value ?? '').trim();
+      const lastSync =
+        ((db.prepare(`SELECT value FROM settings WHERE key = 'last_sync_at'`).get() as { value?: string } | undefined)?.value ?? '').trim();
+      if (contactsCount > 0 || foldersCount > 0 || syncUrl !== '' || lastSync !== '') {
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('setup_completed', 'true')`).run();
+      }
+    }
+  }
 }
 
 function seedDefaults(db: DatabaseSync): void {
@@ -187,6 +213,7 @@ function seedDefaults(db: DatabaseSync): void {
 
   const envToken = process.env.CARDIUM_SYNC_TOKEN?.trim() ?? '';
 
+  insertSetting.run('setup_completed', 'false');
   insertSetting.run('language', 'en');
   insertSetting.run('theme', DEFAULT_THEME);
   insertSetting.run('zoom_factor', String(DEFAULT_ZOOM_FACTOR));
@@ -219,8 +246,11 @@ export function openDatabase(dbPath: string): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
+  const hadSettingsTable = Boolean(
+    db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'`).get(),
+  );
   db.exec(SCHEMA);
-  migrate(db);
+  migrate(db, hadSettingsTable);
   seedDefaults(db);
   return db;
 }

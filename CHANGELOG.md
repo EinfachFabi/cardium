@@ -2,6 +2,37 @@
 
 All notable changes to Cardium Address Book will be documented in this file.
 
+## [0.3.0] - 2026-12-01
+
+First-start setup wizard, compact multi-select icons with right-click context menu, smart phone spacing, `@` email validation, and Windows startup reliability fixes.
+
+### Highlights & Changes
+
+- **Guided First-Start Setup Wizard:** Automatically opens a welcome setup dialog on fresh Docker, Linux, and Windows installations to choose language and theme, import contacts (`.vcf`, `.csv`, `.json`), or connect directly to an existing Cardium sync server. Existing populated databases skip onboarding automatically.
+- **Compact Multi-Select Icons & Right-Click Context Menu:** Removed the redundant "Select contacts" toggle button and replaced the unfolding bulk bar with compact inline toolbar icons (Move to folder, Add tag, Export `.vcf`, Delete) plus a right-click context menu with the same actions.
+- **Smart Phone Number Spacing & `@` Email Validation:** Automatically inserts spaces after country codes (e.g. `+49`) and mobile/area prefixes (e.g. `170`) across mobile, home, and work phone inputs while keeping direct `tel:` links intact; enforces `@` validation on email entry and ignores non-`@` values during CSV/vCard imports.
+- **Post-Merge Selection Fix:** Resolved a race condition where clicking a searched contact after merging duplicates could fail to display the contact details pane.
+- **Delete Change History:** Added controls to delete individual changelog entries per contact, clear a contact's history, or clear the entire change history in `Settings -> Backup & Restore` (synced via tombstones across instances).
+- **Windows Startup Fix:** Bypassed Windows system proxy/WPAD interception on the embedded `127.0.0.1` Electron session, added resilient multi-event window reveal fallbacks, switched static serving to direct `wildcard: true`, and added local API request timeouts so Windows desktop launches cleanly without hanging on the loading screen.
+- **Version `v0.3.0`:** Updated application version across the sidebar header, `Settings -> Info & Updates`, Docker image, and desktop packages.
+
+### Docker Image
+
+```bash
+docker pull ghcr.io/einfachfabi/cardium:v0.3.0
+# or latest:
+docker pull ghcr.io/einfachfabi/cardium:latest
+```
+
+### Downloads
+
+| Platform | Package | Description |
+| -------- | ------- | ----------- |
+| Windows (x64) | `Cardium-Address-Book-Setup-0.3.0.exe` | Standard installer (Start Menu & Desktop shortcuts + Uninstaller) |
+| Windows (x64) | `Cardium-Address-Book-Portable-0.3.0.exe` | Standalone single-file executable (no installation required) |
+| Linux (x86_64) | `Cardium-Address-Book-0.3.0-linux-x86_64.AppImage` | Universal single-file Linux binary (`chmod +x` and run) |
+| Linux (x86_64) | `Cardium-Address-Book-0.3.0-linux-x64.tar.gz` | Unpacked Linux archive |
+
 ## [0.2.0] - 2026-11-29
 
 Bidirectional live sync across Docker, Windows, and Linux, plus a fix for one-way sync failures caused by clock differences between devices.

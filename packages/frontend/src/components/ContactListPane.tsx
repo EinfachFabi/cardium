@@ -1,13 +1,16 @@
-import { type MouseEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownAZ,
   ArrowUpAZ,
   Cake,
   Calendar,
   Check,
+  CheckCheck,
   CheckSquare,
+  ChevronRight,
   Copy,
   Download,
+  FolderInput,
   Mail,
   MapPin,
   Menu,
@@ -15,6 +18,7 @@ import {
   Plus,
   Search,
   Square,
+  Tag as TagIcon,
   Trash2,
   X,
 } from 'lucide-react';
@@ -52,6 +56,13 @@ interface ContactListPaneProps {
   onBulkDelete: (uuids: string[]) => Promise<void>;
 }
 
+interface ContextMenuState {
+  x: number;
+  y: number;
+  uuids: string[];
+  label: string;
+}
+
 function getInitials(contact: Contact): string {
   const f = contact.first_name.trim()[0] ?? '';
   const l = contact.last_name.trim()[0] ?? '';
@@ -70,6 +81,25 @@ function formatDisplayName(contact: Contact, sortBy: ContactSortField, unnamedLa
     return `${last}, ${first}`;
   }
   return last || first;
+}
+
+function buildIndentedFolders(folders: Folder[]): { uuid: string; label: string }[] {
+  const byParent = new Map<string | null, Folder[]>();
+  for (const f of folders) {
+    const key = f.parent_uuid ?? null;
+    const list = byParent.get(key) ?? [];
+    list.push(f);
+    byParent.set(key, list);
+  }
+  const result: { uuid: string; label: string }[] = [];
+  const visit = (parent: string | null, depth: number) => {
+    for (const f of byParent.get(parent) ?? []) {
+      result.push({ uuid: f.uuid, label: `${'— '.repeat(depth)}${f.name}` });
+      visit(f.uuid, depth + 1);
+    }
+  };
+  visit(null, 0);
+  return result;
 }
 
 export function ContactListPane({
@@ -101,13 +131,19 @@ export function ContactListPane({
   onBulkDelete,
 }: ContactListPaneProps) {
   const { t, formatTagName } = useI18n();
-  const [selectionMode, setSelectionMode] = useState(false);
   const [lastToggledUuid, setLastToggledUuid] = useState<string | null>(null);
-  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [pendingDeleteUuids, setPendingDeleteUuids] = useState<string[] | null>(null);
   const [copiedIcs, setCopiedIcs] = useState(false);
+  const [openToolbarPopover, setOpenToolbarPopover] = useState<'folder' | 'tag' | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [contextSubmenu, setContextSubmenu] = useState<'folder' | 'tag' | null>(null);
+
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const toolbarPopoverRef = useRef<HTMLDivElement | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
   const sortFields: ContactSortField[] = ['last_name', 'first_name', 'city', 'birthday', 'updated_at'];
+  const folderOptions = useMemo(() => buildIndentedFolders(folders), [folders]);
 
   // Scroll keyboard-selected contact into view
   useEffect(() => {
@@ -115,6 +151,44 @@ export function ContactListPane({
     const el = listContainerRef.current.querySelector<HTMLElement>(`[data-contact-uuid="${CSS.escape(selectedUuid)}"]`);
     el?.scrollIntoView({ block: 'nearest' });
   }, [selectedUuid]);
+
+  // Close popovers when selection clears
+  useEffect(() => {
+    if (selectedUuids.size === 0) {
+      setOpenToolbarPopover(null);
+    }
+  }, [selectedUuids.size]);
+
+  // Close toolbar popovers and context menu on outside click or Escape
+  useEffect(() => {
+    if (!openToolbarPopover && !contextMenu) return;
+
+    const handleMouseDown = (e: globalThis.MouseEvent) => {
+      const target = e.target as Node | null;
+      if (openToolbarPopover && toolbarPopoverRef.current && target && !toolbarPopoverRef.current.contains(target)) {
+        setOpenToolbarPopover(null);
+      }
+      if (contextMenu && contextMenuRef.current && target && !contextMenuRef.current.contains(target)) {
+        setContextMenu(null);
+        setContextSubmenu(null);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenToolbarPopover(null);
+        setContextMenu(null);
+        setContextSubmenu(null);
+      }
+    };
+
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openToolbarPopover, contextMenu]);
 
   const toggleContactSelection = (uuid: string, shiftKey: boolean) => {
     const next = new Set(selectedUuids);
@@ -147,11 +221,40 @@ export function ContactListPane({
       toggleContactSelection(uuid, e.shiftKey);
       return;
     }
-    if (selectionMode || selectedUuids.size > 0) {
-      toggleContactSelection(uuid, false);
-      return;
-    }
     onSelectContact(uuid);
+  };
+
+  const handleRowContextMenu = (e: MouseEvent, contact: Contact) => {
+    e.preventDefault();
+    setOpenToolbarPopover(null);
+    setContextSubmenu(null);
+
+    let targetUuids: string[];
+    if (selectedUuids.has(contact.uuid)) {
+      targetUuids = Array.from(selectedUuids);
+    } else {
+      targetUuids = [contact.uuid];
+      onSelectedUuidsChange(new Set([contact.uuid]));
+      setLastToggledUuid(contact.uuid);
+    }
+
+    const cssZoom = Number.parseFloat((document.documentElement.style as unknown as { zoom?: string }).zoom || '1') || 1;
+    const viewportW = window.innerWidth / cssZoom;
+    const viewportH = window.innerHeight / cssZoom;
+    const menuWidth = 220;
+    const menuHeight = 220;
+
+    const rawX = e.clientX / cssZoom;
+    const rawY = e.clientY / cssZoom;
+    const x = Math.max(8, Math.min(rawX, viewportW - menuWidth - 8));
+    const y = Math.max(8, Math.min(rawY, viewportH - menuHeight - 8));
+
+    const label =
+      targetUuids.length === 1
+        ? formatDisplayName(contact, sortBy, t('list.unnamed'))
+        : t('bulk.selectedCount', { count: targetUuids.length });
+
+    setContextMenu({ x, y, uuids: targetUuids, label });
   };
 
   const handleCopyIcsUrl = async () => {
@@ -165,7 +268,8 @@ export function ContactListPane({
   };
 
   const selectedList = Array.from(selectedUuids);
-  const showCheckboxes = selectionMode || selectedUuids.size > 0;
+  const showCheckboxes = selectedUuids.size > 0;
+  const allDisplayedSelected = contacts.length > 0 && contacts.every((c) => selectedUuids.has(c.uuid));
 
   return (
     <section
@@ -275,7 +379,7 @@ export function ContactListPane({
         </div>
       )}
 
-      {/* Search & Sort Controls */}
+      {/* Search & Compact Sort / Selection Action Row */}
       <div
         className="p-3 border-b space-y-2.5 shrink-0"
         style={{
@@ -314,192 +418,246 @@ export function ContactListPane({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (selectionMode || selectedUuids.size > 0) {
-                  setSelectionMode(false);
-                  onSelectedUuidsChange(new Set());
-                } else {
-                  setSelectionMode(true);
-                }
-              }}
-              title={t('bulk.selectMode')}
-              className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-hover)] shrink-0"
-              style={{
-                backgroundColor: showCheckboxes ? 'var(--accent-soft)' : 'var(--bg-panel)',
-                borderColor: showCheckboxes ? 'var(--accent)' : 'var(--border-color)',
-                color: showCheckboxes ? 'var(--accent)' : 'var(--text-secondary)',
-              }}
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-            </button>
-            <span className="truncate font-medium tabular-nums" style={{ color: 'var(--text-muted)' }}>
-              {contacts.length === 1
-                ? t('toolbar.contactsCountOne')
-                : t('toolbar.contactsCount', { count: contacts.length })}
-            </span>
-          </div>
+        {/* Single compact row: switches cleanly to bulk action icons when contacts are selected without expanding */}
+        <div ref={toolbarPopoverRef} className="relative flex items-center justify-between gap-1.5 text-xs min-h-[30px]">
+          {selectedUuids.size > 0 ? (
+            <>
+              <div className="flex items-center gap-1 min-w-0">
+                <span
+                  className="font-semibold tabular-nums truncate"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  {t('bulk.selectedCount', { count: selectedUuids.size })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectedUuidsChange(
+                      allDisplayedSelected ? new Set() : new Set(contacts.map((c) => c.uuid)),
+                    )
+                  }
+                  title={allDisplayedSelected ? t('bulk.clear') : t('bulk.selectAll')}
+                  aria-label={allDisplayedSelected ? t('bulk.clear') : t('bulk.selectAll')}
+                  className="p-1 rounded-lg cursor-pointer transition-colors hover:bg-[var(--bg-hover)] shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenToolbarPopover(null);
+                    onSelectedUuidsChange(new Set());
+                  }}
+                  title={t('bulk.clear')}
+                  aria-label={t('bulk.clear')}
+                  className="p-1 rounded-lg cursor-pointer transition-colors hover:bg-[var(--bg-hover)] shrink-0"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-          {!isBirthdaysView && (
-            <div className="flex items-center gap-1.5">
-              <select
-                aria-label={t('toolbar.sortBy')}
-                value={sortBy}
-                onChange={(e) => onSortByChange(e.target.value as ContactSortField)}
-                className="px-2 py-1.5 rounded-lg border text-xs font-medium outline-none cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-panel)',
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                {sortFields.map((field) => (
-                  <option key={field} value={field}>
-                    {t(`toolbar.sortOptions.${field}`)}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setOpenToolbarPopover((prev) => (prev === 'folder' ? null : 'folder'))}
+                  title={t('bulk.moveFolderShort')}
+                  aria-label={t('bulk.moveFolderShort')}
+                  className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{
+                    backgroundColor: openToolbarPopover === 'folder' ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                    borderColor: openToolbarPopover === 'folder' ? 'var(--accent)' : 'var(--border-color)',
+                    color: openToolbarPopover === 'folder' ? 'var(--accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  <FolderInput className="w-3.5 h-3.5" />
+                </button>
 
-              <button
-                type="button"
-                onClick={onSortDirToggle}
-                title={sortDir === 'asc' ? t('toolbar.sortAsc') : t('toolbar.sortDesc')}
-                className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-                style={{
-                  backgroundColor: 'var(--bg-panel)',
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                {sortDir === 'asc' ? <ArrowDownAZ className="w-4 h-4" /> : <ArrowUpAZ className="w-4 h-4" />}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenToolbarPopover((prev) => (prev === 'tag' ? null : 'tag'))}
+                  title={t('bulk.addTagShort')}
+                  aria-label={t('bulk.addTagShort')}
+                  className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{
+                    backgroundColor: openToolbarPopover === 'tag' ? 'var(--accent-soft)' : 'var(--bg-panel)',
+                    borderColor: openToolbarPopover === 'tag' ? 'var(--accent)' : 'var(--border-color)',
+                    color: openToolbarPopover === 'tag' ? 'var(--accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  <TagIcon className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenToolbarPopover(null);
+                    void onBulkExportVcard(selectedList);
+                  }}
+                  title={t('bulk.exportVcf')}
+                  aria-label={t('bulk.exportVcf')}
+                  className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenToolbarPopover(null);
+                    setPendingDeleteUuids(selectedList);
+                  }}
+                  title={t('bulk.delete')}
+                  aria-label={t('bulk.delete')}
+                  className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--danger-soft)]"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--danger)',
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Floating popover for Move to folder */}
+              {openToolbarPopover === 'folder' && (
+                <div
+                  className="absolute right-0 top-full mt-1.5 z-40 w-52 max-h-60 overflow-y-auto rounded-xl border p-1 shadow-xl animate-modal-in"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <div
+                    className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {t('bulk.moveFolderShort')}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenToolbarPopover(null);
+                      void onBulkMoveFolder(selectedList, null);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs cursor-pointer hover:bg-[var(--bg-hover)] truncate"
+                  >
+                    {t('contact.noFolder')}
+                  </button>
+                  {folderOptions.map((opt) => (
+                    <button
+                      key={opt.uuid}
+                      type="button"
+                      onClick={() => {
+                        setOpenToolbarPopover(null);
+                        void onBulkMoveFolder(selectedList, opt.uuid);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs cursor-pointer hover:bg-[var(--bg-hover)] truncate"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Floating popover for Add tag */}
+              {openToolbarPopover === 'tag' && (
+                <div
+                  className="absolute right-0 top-full mt-1.5 z-40 w-52 max-h-60 overflow-y-auto rounded-xl border p-1 shadow-xl animate-modal-in"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <div
+                    className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {t('bulk.addTagShort')}
+                  </div>
+                  {tags.map((tag) => (
+                    <button
+                      key={tag.uuid}
+                      type="button"
+                      onClick={() => {
+                        setOpenToolbarPopover(null);
+                        void onBulkAddTag(selectedList, tag.uuid);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center gap-2 cursor-pointer hover:bg-[var(--bg-hover)]"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: tag.color }} />
+                      <span className="truncate">{formatTagName(tag)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <span className="truncate font-medium tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {contacts.length === 1
+                  ? t('toolbar.contactsCountOne')
+                  : t('toolbar.contactsCount', { count: contacts.length })}
+              </span>
+
+              {!isBirthdaysView && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    aria-label={t('toolbar.sortBy')}
+                    value={sortBy}
+                    onChange={(e) => onSortByChange(e.target.value as ContactSortField)}
+                    className="px-2 py-1.5 rounded-lg border text-xs font-medium outline-none cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-panel)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {sortFields.map((field) => (
+                      <option key={field} value={field}>
+                        {t(`toolbar.sortOptions.${field}`)}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={onSortDirToggle}
+                    title={sortDir === 'asc' ? t('toolbar.sortAsc') : t('toolbar.sortDesc')}
+                    className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                    style={{
+                      backgroundColor: 'var(--bg-panel)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {sortDir === 'asc' ? <ArrowDownAZ className="w-4 h-4" /> : <ArrowUpAZ className="w-4 h-4" />}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
 
-      {/* Bulk Action Bar */}
-      {selectedUuids.size > 0 && (
-        <div
-          className="px-3 py-2.5 border-b space-y-2 shrink-0"
-          style={{
-            backgroundColor: 'var(--accent-soft)',
-            borderColor: 'var(--border-color)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
-              {t('bulk.selectedCount', { count: selectedUuids.size })}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSelectedUuidsChange(new Set(contacts.map((c) => c.uuid)))}
-                className="text-[11px] font-semibold underline cursor-pointer"
-                style={{ color: 'var(--accent)' }}
-              >
-                {t('bulk.selectAll')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectionMode(false);
-                  onSelectedUuidsChange(new Set());
-                }}
-                className="text-[11px] font-semibold cursor-pointer hover:opacity-80"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {t('bulk.clear')}
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <select
-              value=""
-              aria-label={t('bulk.moveFolder')}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!val) return;
-                void onBulkMoveFolder(selectedList, val === '__root__' ? null : val);
-              }}
-              className="px-2 py-1.5 rounded-lg border text-[11px] font-medium outline-none cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-panel)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="">{t('bulk.moveFolder')}</option>
-              <option value="__root__">{t('contact.noFolder')}</option>
-              {folders.map((f) => (
-                <option key={f.uuid} value={f.uuid}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value=""
-              aria-label={t('bulk.addTag')}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!val) return;
-                void onBulkAddTag(selectedList, val);
-              }}
-              className="px-2 py-1.5 rounded-lg border text-[11px] font-medium outline-none cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-panel)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="">{t('bulk.addTag')}</option>
-              {tags.map((tag) => (
-                <option key={tag.uuid} value={tag.uuid}>
-                  {formatTagName(tag)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void onBulkExportVcard(selectedList)}
-              className="flex-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
-              style={{
-                backgroundColor: 'var(--bg-panel)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{t('bulk.exportVcf')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowBulkDeleteConfirm(true)}
-              className="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[var(--danger-soft)]"
-              style={{
-                backgroundColor: 'var(--bg-panel)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--danger)',
-              }}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>{t('bulk.delete')}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Contact List */}
       <div
         ref={listContainerRef}
+        onScroll={() => {
+          if (contextMenu) {
+            setContextMenu(null);
+            setContextSubmenu(null);
+          }
+        }}
         className="flex-1 overflow-y-auto divide-y"
         style={{ borderColor: 'var(--border-color)' }}
       >
@@ -540,6 +698,7 @@ export function ContactListPane({
                   e.dataTransfer.effectAllowed = 'move';
                 }}
                 onClick={(e) => handleRowClick(e, contact.uuid)}
+                onContextMenu={(e) => handleRowContextMenu(e, contact)}
                 className="group w-full px-3 py-3 text-left flex items-start gap-2.5 cursor-pointer transition-colors border-l-3 hover:bg-[var(--bg-hover)]"
                 style={{
                   backgroundColor: isChecked
@@ -559,7 +718,7 @@ export function ContactListPane({
                     toggleContactSelection(contact.uuid, e.shiftKey);
                   }}
                   className={`mt-2 shrink-0 cursor-pointer transition-opacity ${
-                    showCheckboxes ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 w-0 group-hover:w-4 overflow-hidden'
+                    showCheckboxes ? 'opacity-100 w-4' : 'opacity-0 group-hover:opacity-100 w-0 group-hover:w-4 overflow-hidden'
                   }`}
                   style={{ color: isChecked ? 'var(--accent)' : 'var(--text-muted)' }}
                 >
@@ -682,17 +841,166 @@ export function ContactListPane({
         )}
       </div>
 
+      {/* Right-click Context Menu */}
+      {contextMenu && (
+        <div
+          ref={contextMenuRef}
+          role="menu"
+          className="fixed z-50 w-56 rounded-xl border p-1.5 shadow-2xl animate-modal-in text-xs"
+          style={{
+            left: `${contextMenu.x}px`,
+            top: `${contextMenu.y}px`,
+            backgroundColor: 'var(--bg-panel)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div
+            className="px-2.5 py-1.5 text-[11px] font-semibold truncate border-b mb-1"
+            style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
+          >
+            {contextMenu.label}
+          </div>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => setContextSubmenu((prev) => (prev === 'folder' ? null : 'folder'))}
+            className="w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-hover)]"
+          >
+            <span className="flex items-center gap-2 font-medium">
+              <FolderInput className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+              <span>{t('bulk.moveFolderShort')}</span>
+            </span>
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${contextSubmenu === 'folder' ? 'rotate-90' : ''}`}
+              style={{ color: 'var(--text-muted)' }}
+            />
+          </button>
+
+          {contextSubmenu === 'folder' && (
+            <div
+              className="my-1 ml-2 pl-2 border-l max-h-40 overflow-y-auto space-y-0.5"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const uuids = contextMenu.uuids;
+                  setContextMenu(null);
+                  setContextSubmenu(null);
+                  void onBulkMoveFolder(uuids, null);
+                }}
+                className="w-full px-2 py-1.5 rounded-lg text-left cursor-pointer hover:bg-[var(--bg-hover)] truncate"
+              >
+                {t('contact.noFolder')}
+              </button>
+              {folderOptions.map((opt) => (
+                <button
+                  key={opt.uuid}
+                  type="button"
+                  onClick={() => {
+                    const uuids = contextMenu.uuids;
+                    setContextMenu(null);
+                    setContextSubmenu(null);
+                    void onBulkMoveFolder(uuids, opt.uuid);
+                  }}
+                  className="w-full px-2 py-1.5 rounded-lg text-left cursor-pointer hover:bg-[var(--bg-hover)] truncate"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => setContextSubmenu((prev) => (prev === 'tag' ? null : 'tag'))}
+            className="w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-hover)]"
+          >
+            <span className="flex items-center gap-2 font-medium">
+              <TagIcon className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+              <span>{t('bulk.addTagShort')}</span>
+            </span>
+            <ChevronRight
+              className={`w-3.5 h-3.5 transition-transform ${contextSubmenu === 'tag' ? 'rotate-90' : ''}`}
+              style={{ color: 'var(--text-muted)' }}
+            />
+          </button>
+
+          {contextSubmenu === 'tag' && (
+            <div
+              className="my-1 ml-2 pl-2 border-l max-h-40 overflow-y-auto space-y-0.5"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              {tags.map((tag) => (
+                <button
+                  key={tag.uuid}
+                  type="button"
+                  onClick={() => {
+                    const uuids = contextMenu.uuids;
+                    setContextMenu(null);
+                    setContextSubmenu(null);
+                    void onBulkAddTag(uuids, tag.uuid);
+                  }}
+                  className="w-full px-2 py-1.5 rounded-lg text-left flex items-center gap-2 cursor-pointer hover:bg-[var(--bg-hover)]"
+                >
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tag.color }} />
+                  <span className="truncate">{formatTagName(tag)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const uuids = contextMenu.uuids;
+              setContextMenu(null);
+              setContextSubmenu(null);
+              void onBulkExportVcard(uuids);
+            }}
+            className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2 font-medium cursor-pointer hover:bg-[var(--bg-hover)]"
+          >
+            <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+            <span>{t('bulk.exportVcf')}</span>
+          </button>
+
+          <div className="my-1 border-t" style={{ borderColor: 'var(--border-color)' }} />
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const uuids = contextMenu.uuids;
+              setContextMenu(null);
+              setContextSubmenu(null);
+              setPendingDeleteUuids(uuids);
+            }}
+            className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2 font-medium cursor-pointer hover:bg-[var(--danger-soft)]"
+            style={{ color: 'var(--danger)' }}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{t('bulk.delete')}</span>
+          </button>
+        </div>
+      )}
+
       <ConfirmDialog
-        open={showBulkDeleteConfirm}
+        open={Boolean(pendingDeleteUuids && pendingDeleteUuids.length > 0)}
         title={t('bulk.confirmDeleteTitle')}
-        message={t('bulk.confirmDeleteMsg', { count: selectedUuids.size })}
+        message={t('bulk.confirmDeleteMsg', { count: pendingDeleteUuids?.length ?? 0 })}
         confirmLabel={t('confirm.delete')}
         cancelLabel={t('confirm.cancel')}
-        onCancel={() => setShowBulkDeleteConfirm(false)}
+        onCancel={() => setPendingDeleteUuids(null)}
         onConfirm={() => {
-          setShowBulkDeleteConfirm(false);
-          setSelectionMode(false);
-          void onBulkDelete(selectedList);
+          const uuids = pendingDeleteUuids ?? [];
+          setPendingDeleteUuids(null);
+          if (uuids.length > 0) {
+            void onBulkDelete(uuids);
+          }
         }}
       />
     </section>

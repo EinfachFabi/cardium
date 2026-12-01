@@ -120,7 +120,8 @@
       "hint": "Wird automatisch quadratisch skaliert (256×256 JPEG, synchronisiert & in vCard/CardDAV eingebettet)."
     },
     "validation": {
-      "nameRequired": "Bitte gib mindestens einen Vornamen oder Nachnamen ein."
+      "nameRequired": "Bitte gib mindestens einen Vornamen oder Nachnamen ein.",
+      "emailInvalid": "Bitte gib eine gültige E-Mail-Adresse mit @-Zeichen ein (z. B. name@beispiel.de)."
     },
     "ageYears": "{age} J.",
     "createdAt": "Erstellt am",
@@ -132,7 +133,12 @@
   "history": {
     "empty": "Noch keine Änderungen protokolliert. Änderungen an bestehenden Feldwerten erscheinen hier automatisch.",
     "emptyVal": "(geleert)",
-    "entriesCount": "{count} Änderungen"
+    "entriesCount": "{count} Änderungen",
+    "deleteEntry": "Eintrag löschen",
+    "clearContact": "Historie leeren",
+    "confirmClearContactTitle": "Änderungshistorie leeren?",
+    "confirmClearContactMsg": "Möchtest du alle Historieneinträge für „{name}“ löschen? Der Kontakt selbst bleibt unverändert.",
+    "clearedToast": "Änderungshistorie geleert."
   },
   "confirm": {
     "cancel": "Abbrechen",
@@ -161,7 +167,9 @@
     "selectAll": "Alle auswählen",
     "clear": "Aufheben",
     "moveFolder": "In Ordner verschieben...",
+    "moveFolderShort": "In Ordner verschieben",
     "addTag": "Tag hinzufügen...",
+    "addTagShort": "Tag hinzufügen",
     "exportVcf": ".vcf exportieren",
     "delete": "Löschen",
     "confirmDeleteTitle": "Ausgewählte Kontakte löschen?",
@@ -186,6 +194,28 @@
     "mergeButton": "Kontakte zusammenführen",
     "merging": "Führe zusammen...",
     "mergedToast": "{count} Kontakte zusammengeführt."
+  },
+  "onboarding": {
+    "welcomeTitle": "Willkommen bei Cardium",
+    "welcomeSubtitle": "Richte dein persönliches Adressbuch in wenigen Sekunden ein.",
+    "stepOf": "Schritt {current} von {total}",
+    "languageTitle": "Sprache auswählen",
+    "languageDesc": "Wähle die Anzeigesprache für Cardium. Du kannst sie jederzeit in den Einstellungen ändern.",
+    "themeTitle": "Farbschema auswählen",
+    "themeDesc": "Wähle dein bevorzugtes Theme.",
+    "importTitle": "Bestehende Kontakte importieren",
+    "importDesc": "Importiere optional Kontakte aus Apple, Android, Google oder einem Cardium-JSON-Backup.",
+    "importVcard": "vCard importieren",
+    "importCsv": "CSV importieren",
+    "importJson": "JSON wiederherstellen",
+    "syncTitle": "Mit bestehendem Cardium-Server verbinden (optional)",
+    "syncDesc": "Läuft Cardium bereits in Docker oder auf einem anderen Gerät? Gib die Adresse ein, um deine Kontakte direkt zu synchronisieren.",
+    "connectSync": "Verbinden & Sync",
+    "syncConnected": "Verbunden und mit dem Cardium-Server synchronisiert.",
+    "skip": "Überspringen",
+    "back": "Zurück",
+    "next": "Weiter",
+    "finish": "Einrichtung abschließen"
   },
   "mobile": {
     "backToList": "Kontakte",
@@ -285,7 +315,13 @@
       "importJson": "JSON-Backup wiederherstellen",
       "sqliteTitle": "SQLite-Datenbank-Snapshot",
       "sqliteDesc": "Lädt eine konsistente Kopie der lokalen SQLite-Datenbankdatei herunter.",
-      "downloadSqlite": "SQLite-Datenbank herunterladen (.db)"
+      "downloadSqlite": "SQLite-Datenbank herunterladen (.db)",
+      "clearHistoryTitle": "Gesamte Änderungshistorie löschen",
+      "clearHistoryDesc": "Löscht alle protokollierten Feldänderungen bei sämtlichen Kontakten. Kontakte, Ordner und Tags bleiben vollständig erhalten.",
+      "clearHistoryButton": "Gesamte Änderungshistorie löschen",
+      "confirmClearAllTitle": "Gesamte Änderungshistorie löschen?",
+      "confirmClearAllMsg": "Möchtest du wirklich die gesamte Änderungshistorie aller Kontakte löschen? Die Kontakte selbst bleiben erhalten.",
+      "clearHistoryDone": "{count} Historieneinträge gelöscht."
     },
     "tags": {
       "sectionTitle": "Tags",

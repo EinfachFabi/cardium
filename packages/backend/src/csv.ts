@@ -1,4 +1,4 @@
-import type { Contact, ContactInput } from '@cardium/shared';
+import { isValidEmail, type Contact, type ContactInput } from '@cardium/shared';
 
 export type CsvFormat = 'cardium' | 'google';
 
@@ -228,6 +228,7 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
         const rawVal = getCell(row, `E-mail ${e} - Value`);
         if (!rawVal) continue;
         const val = rawVal.split(':::')[0].trim();
+        if (!isValidEmail(val)) continue;
         if (label.includes('work')) {
           if (!emailWork) emailWork = val;
           else if (!emailPrivate) emailPrivate = val;
@@ -310,7 +311,7 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
         ? birthdayRaw
         : '';
 
-      const emailPrivate = getCell(
+      const rawEmailPrivate = getCell(
         row,
         'email_private',
         'email',
@@ -319,13 +320,15 @@ export function parseContactsFromCsv(csvText: string): ParsedCsvContact[] {
         'home email',
         'e-mail privat',
       );
-      const emailWork = getCell(
+      const emailPrivate = isValidEmail(rawEmailPrivate) ? rawEmailPrivate : '';
+      const rawEmailWork = getCell(
         row,
         'email_work',
         'work email',
         'business email',
         'e-mail geschäftlich',
       );
+      const emailWork = isValidEmail(rawEmailWork) ? rawEmailWork : '';
       const phoneHome = getCell(row, 'phone_home', 'home phone', 'phone', 'telefon');
       const phoneWork = getCell(row, 'phone_work', 'work phone', 'business phone');
       const phoneMobile = getCell(row, 'phone_mobile', 'mobile phone', 'mobile', 'mobil');

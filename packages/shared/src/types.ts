@@ -226,6 +226,7 @@ export interface ContactAuditEntry {
   old_value: string | null;
   new_value: string | null;
   changed_at: string;
+  deleted_at?: string | null;
 }
 
 export type ContactSortField = 'last_name' | 'first_name' | 'city' | 'birthday' | 'updated_at';
@@ -243,6 +244,7 @@ export interface ContactListQuery {
 // ---------- Settings ----------
 
 export interface AppSettings {
+  setup_completed: boolean;
   language: LanguageCode;
   theme: ThemeMode;
   zoom_factor: number;

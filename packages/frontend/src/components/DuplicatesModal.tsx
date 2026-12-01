@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, CopyCheck, GitMerge, X } from 'lucide-react';
-import type { Contact, ContactInput, DuplicateGroup, Folder, Tag } from '@cardium/shared';
+import {
+  type Contact,
+  type ContactInput,
+  type DuplicateGroup,
+  type Folder,
+  formatPhoneOnChange,
+  isValidEmail,
+  type Tag,
+} from '@cardium/shared';
 import { api } from '../api';
 import { useI18n } from '../i18n/I18nContext';
 
@@ -168,6 +176,13 @@ export function DuplicatesModal({ folders, tags, onClose, onMerged }: Duplicates
 
   const handleMerge = async () => {
     if (!activeGroup || !form || !primaryUuid) return;
+    if (
+      (form.email_private?.trim() && !isValidEmail(form.email_private)) ||
+      (form.email_work?.trim() && !isValidEmail(form.email_work))
+    ) {
+      setError(t('contact.validation.emailInvalid'));
+      return;
+    }
     setError(null);
     setIsMerging(true);
     try {
@@ -415,17 +430,32 @@ export function DuplicatesModal({ folders, tags, onClose, onMerged }: Duplicates
                       const candidates = Array.from(
                         new Set(activeGroup.contacts.map((c) => c[field].trim()).filter(Boolean)),
                       );
+                      const isPhoneField =
+                        field === 'phone_mobile' || field === 'phone_home' || field === 'phone_work';
+                      const isEmailField = field === 'email_private' || field === 'email_work';
+                      const emailInvalid =
+                        isEmailField && Boolean(form[field]?.trim()) && !isValidEmail(form[field] ?? '');
+
                       return (
                         <div key={field} className="space-y-1">
                           <label className="block text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
                             {t(`contact.fields.${field}`)}
                           </label>
                           <input
-                            type={field === 'birthday' ? 'date' : 'text'}
+                            type={field === 'birthday' ? 'date' : isPhoneField ? 'tel' : isEmailField ? 'email' : 'text'}
                             value={form[field] ?? ''}
-                            onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                            onChange={(e) => {
+                              const nextVal = isPhoneField
+                                ? formatPhoneOnChange(form[field] ?? '', e.target.value)
+                                : e.target.value;
+                              setForm({ ...form, [field]: nextVal });
+                            }}
+                            aria-invalid={emailInvalid}
                             className="w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none focus:border-[var(--accent)]"
-                            style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-color)' }}
+                            style={{
+                              backgroundColor: 'var(--bg-panel)',
+                              borderColor: emailInvalid ? 'var(--danger)' : 'var(--border-color)',
+                            }}
                           />
                           {candidates.length > 1 && (
                             <div className="flex flex-wrap gap-1 pt-0.5">

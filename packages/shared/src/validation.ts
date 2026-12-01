@@ -1,3 +1,4 @@
+import { formatPhoneNumber } from './phone.js';
 import {
   type AppSettings,
   type ContactInput,
@@ -13,9 +14,34 @@ import {
 
 const DATE_REGEX = /^(\d{4}-\d{2}-\d{2}|--\d{2}-\d{2})$/;
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHOTO_DATA_URL_REGEX = /^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/i;
+const UNSPACED_PHONE_REGEX = /^(?:\+\d{4,}|0\d{4,}|1[567]\d{5,})$/;
 export const MAX_PHOTO_DATA_URL_LENGTH = 350_000;
+
+/**
+ * Validates that a non-empty email string contains an `@` symbol with non-empty local
+ * and domain parts and no whitespace (rejects plain words and malformed addresses).
+ */
+export function isValidEmail(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  const parts = trimmed.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || !domain) return false;
+  if (local.startsWith('.') || local.endsWith('.')) return false;
+  if (domain.startsWith('.') || domain.endsWith('.')) return false;
+  return true;
+}
+
+function normalizePhoneField(value: unknown): string {
+  const cleaned = cleanString(value);
+  if (!cleaned) return '';
+  if (UNSPACED_PHONE_REGEX.test(cleaned)) {
+    return formatPhoneNumber(cleaned);
+  }
+  return cleaned;
+}
 
 export function cleanString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -41,9 +67,9 @@ export function normalizeContactInput(raw: Partial<ContactInput> | Record<string
     birthday: cleanString(raw.birthday),
     email_private: cleanString(raw.email_private),
     email_work: cleanString(raw.email_work),
-    phone_home: cleanString(raw.phone_home),
-    phone_work: cleanString(raw.phone_work),
-    phone_mobile: cleanString(raw.phone_mobile),
+    phone_home: normalizePhoneField(raw.phone_home),
+    phone_work: normalizePhoneField(raw.phone_work),
+    phone_mobile: normalizePhoneField(raw.phone_mobile),
     street: cleanString(raw.street),
     house_number: cleanString(raw.house_number),
     postal_code: cleanString(raw.postal_code),
@@ -69,11 +95,11 @@ export function validateContactInput(input: ContactInput): { valid: boolean; err
   if (input.birthday && !DATE_REGEX.test(input.birthday)) {
     return { valid: false, error: 'Birthday must be in YYYY-MM-DD format.' };
   }
-  if (input.email_private && !EMAIL_REGEX.test(input.email_private)) {
-    return { valid: false, error: 'Private email address is invalid.' };
+  if (input.email_private && !isValidEmail(input.email_private)) {
+    return { valid: false, error: 'Private email address is invalid (must contain @).' };
   }
-  if (input.email_work && !EMAIL_REGEX.test(input.email_work)) {
-    return { valid: false, error: 'Work email address is invalid.' };
+  if (input.email_work && !isValidEmail(input.email_work)) {
+    return { valid: false, error: 'Work email address is invalid (must contain @).' };
   }
   if (input.photo) {
     if (input.photo.length > MAX_PHOTO_DATA_URL_LENGTH) {
@@ -152,6 +178,7 @@ function toNumber(value: unknown): number | null {
 
 export function sanitizeSettingsPatch(patch: Record<string, unknown>): Partial<AppSettings> {
   const result: Partial<AppSettings> = {};
+  if (typeof patch.setup_completed === 'boolean') result.setup_completed = patch.setup_completed;
   if (isLanguageCode(patch.language)) result.language = patch.language;
   if (isThemeMode(patch.theme)) result.theme = patch.theme;
 

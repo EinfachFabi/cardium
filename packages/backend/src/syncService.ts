@@ -83,12 +83,12 @@ export class SyncService {
 
   // ---------- Background / Live Sync ----------
 
-  /** Starts live sync: immediate initial sync, live long-poll watcher and a periodic safety net. */
-  startBackgroundLoop(fallbackIntervalMs = 60_000): void {
+  /** Starts live sync: initial sync shortly after startup, live long-poll watcher and a periodic safety net. */
+  startBackgroundLoop(fallbackIntervalMs = 60_000, initialDelayMs = 350): void {
     this.stopBackgroundLoop();
     this.stopped = false;
 
-    this.requestSync(0);
+    this.requestSync(initialDelayMs);
 
     this.fallbackTimer = setInterval(() => this.requestSync(0), fallbackIntervalMs);
     this.fallbackTimer.unref?.();

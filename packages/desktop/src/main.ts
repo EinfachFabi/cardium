@@ -150,6 +150,10 @@ async function createMainWindow(serverUrl: string): Promise<void> {
     },
   });
 
+  // Bypass Windows WinINET/WPAD system proxies for the local 127.0.0.1 backend session.
+  // Outgoing sync and update requests run in Node (undici/fetch) using explicit proxy settings.
+  await mainWindow.webContents.session.setProxy({ mode: 'direct' });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('tel:') || url.startsWith('mailto:') || url.startsWith('https://') || url.startsWith('http://')) {
       void shell.openExternal(url);
@@ -157,22 +161,58 @@ async function createMainWindow(serverUrl: string): Promise<void> {
     return { action: 'deny' };
   });
 
+  let revealed = false;
+  let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  const revealMainWindow = () => {
+    if (revealed) return;
+    revealed = true;
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.close();
+      splashWindow = null;
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  };
+
   mainWindow.once('ready-to-show', () => {
-    setTimeout(() => {
-      if (splashWindow && !splashWindow.isDestroyed()) {
-        splashWindow.close();
-        splashWindow = null;
-      }
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.show();
-        mainWindow.focus();
-      }
-    }, 220);
+    setTimeout(revealMainWindow, 120);
   });
 
+  mainWindow.webContents.once('did-finish-load', () => {
+    setTimeout(revealMainWindow, 180);
+  });
+
+  let retriedLoad = false;
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _errorDescription, _validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    if (!retriedLoad && mainWindow && !mainWindow.isDestroyed()) {
+      retriedLoad = true;
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          void mainWindow.loadURL(serverUrl).catch(() => revealMainWindow());
+        }
+      }, 250);
+      return;
+    }
+    revealMainWindow();
+  });
+
+  fallbackTimer = setTimeout(revealMainWindow, 3_000);
+
   await mainWindow.loadURL(serverUrl);
+  setTimeout(revealMainWindow, 200);
 
   mainWindow.on('closed', () => {
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
     mainWindow = null;
   });
 }

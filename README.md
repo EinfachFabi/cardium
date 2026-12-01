@@ -11,16 +11,16 @@
 
 ## Features
 
-- **Three-Column & Mobile Responsive Layout:** Collapsible tree sidebar with 2-level folders and color-coded tags on the left, searchable and sortable contact list in the middle, and full contact details on the right — automatically switching to a mobile drawer + list/detail view on smartphones.
-- **Rich Contact Details & Avatars:** Store private & work email addresses, phone numbers, addresses, birthdays, notes, and optional contact avatars (auto-cropped & scaled to 256×256 JPEG, synced across instances, and embedded as `PHOTO` in vCard/CardDAV).
-- **Upcoming Birthdays & `.ics` Calendar Feed:** Dedicated Upcoming Birthdays view (next 30 days or all birthdays with turning age) plus a read-only `/api/birthdays.ics` calendar feed you can subscribe to in Apple Calendar, Google Calendar, Thunderbird, or Nextcloud.
-- **Folders, Tags, Bulk Actions & Duplicate Merge:** Organize contacts into folders and subfolders with drag-and-drop (single or multi-select), select multiple contacts with checkboxes or `Shift+Click` for bulk move/tag/vCard export/delete, and detect & merge duplicate contacts by name, phone number, or email.
-- **Keyboard Shortcuts:** `Ctrl+K` / `Ctrl+F` to search, `Ctrl+N` for a new contact, `E` to edit, `Ctrl+Enter` to save, and `↑` / `↓` to navigate the contact list.
-- **Change History:** Automatic field-level audit log tracking updates to existing phone numbers, addresses, tags, and notes (initial entries into empty fields are skipped).
-- **Themes & View Zoom:** Includes 6 themes (*Standard Dark*, *Standard Light*, *Monokai*, *Nord*, *Midnight*, *Solarized Light*) and adjustable view zoom (`80%`–`175%`, defaulting to `100%`), saved automatically.
-- **Live Bidirectional Sync & CardDAV:** Automatically synchronizes Desktop and Docker instances on startup and live in real time via `Settings -> Sync` using the remote server address (e.g. `192.168.2.10:4180`), optional HTTP/HTTPS proxy, and configurable connection timeout, plus built-in `/carddav/addressbook/` support for mobile clients.
-- **Import, Export & Backups:** Supports vCard (`.vcf` 3.0 & 4.0), CSV (Cardium & Google Contacts), lossless JSON backup & restore (including folders, tags, and change history), and raw SQLite `.db` snapshots.
-- **Multilingual UI:** English (default) and German included.
+- **Guided First-Start Setup:** Quick welcome wizard on first launch to pick your language and theme, import contacts, or connect to an existing Cardium server.
+- **Three-Column & Mobile Layout:** Collapsible sidebar with 2-level folders and tags, searchable contact list, and full details — automatically adapting to smartphones.
+- **Rich Contacts & Smart Input:** Store private/work emails (`@` validated), auto-spaced phone numbers with click-to-call, addresses, birthdays, notes, and avatars.
+- **Bulk Actions & Context Menu:** Select multiple contacts on hover or via `Shift+Click` to move, tag, export, or delete using compact toolbar icons or right-click menu.
+- **Duplicate Detection & Merge:** Find duplicate contacts by name, phone number, or email and merge them cleanly into a single record.
+- **Upcoming Birthdays & `.ics` Feed:** Dedicated birthdays view with turning ages plus a read-only `/api/birthdays.ics` calendar feed for external calendar apps.
+- **Live Sync & CardDAV:** Real-time bidirectional sync between Desktop and Docker instances, plus built-in `/carddav/addressbook/` support for iOS and Android.
+- **Import, Export & Backups:** Supports vCard (`.vcf` 3.0/4.0), CSV (Cardium & Google Contacts), lossless JSON backups, and SQLite `.db` snapshots.
+- **Change History:** Automatic field-level audit log with options to delete individual entries, clear a contact's history, or clear all history.
+- **Themes, Zoom & Shortcuts:** Six color themes, adjustable view zoom (`80%`–`175%`), keyboard shortcuts, and English/German UI.
 
 ---
 

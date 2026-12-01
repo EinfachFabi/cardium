@@ -43,7 +43,7 @@ module.exports = async function afterPack(context) {
     const vi = viList[0];
     const langs = vi.getAllLanguagesForStringValues();
     const langInfo = langs[0] || { lang: 1033, codepage: 1200 };
-    const version = context.packager.appInfo.version || '0.2.0';
+    const version = context.packager.appInfo.version || '0.3.0';
     const parts = version.split('.').map((n) => Number.parseInt(n, 10) || 0);
 
     vi.setFileVersion(parts[0] || 0, parts[1] || 0, parts[2] || 0, 0, langInfo.lang);
